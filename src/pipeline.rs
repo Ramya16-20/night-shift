@@ -22,7 +22,9 @@ use crate::duplicates::{
 use crate::error::{IntakeError, ReportError, TriageError};
 use crate::intake::{FetchRequest, FetchResult, IssueSource};
 use crate::model::{Classification, DuplicateSuggestion, Issue};
-use crate::report::{write_reports, MorningReport, WrittenReports};
+use crate::report::{
+    write_reports_with_formats, MorningReport, ReportFormat, WrittenReports, DEFAULT_REPORT_FORMATS,
+};
 use crate::state::{
     compute_basis_hash, compute_content_hash, IssueRecord, LogEvent, StateSnapshot, StateStore,
     VerifiedOutcome, PIPELINE_VERSION,
@@ -41,6 +43,8 @@ pub struct PipelinePolicy {
     pub max_duplicate_suggestions: usize,
     /// Thresholds applied during verification and human-review routing.
     pub verification: VerificationPolicy,
+    /// Output formats generated during the report stage.
+    pub report_formats: Vec<ReportFormat>,
 }
 
 impl Default for PipelinePolicy {
@@ -50,6 +54,7 @@ impl Default for PipelinePolicy {
             duplicate_threshold: DUPLICATE_THRESHOLD,
             max_duplicate_suggestions: MAX_DUPLICATE_SUGGESTIONS,
             verification: VerificationPolicy::default(),
+            report_formats: DEFAULT_REPORT_FORMATS.to_vec(),
         }
     }
 }
@@ -57,11 +62,16 @@ impl Default for PipelinePolicy {
 impl PipelinePolicy {
     /// Build a [`PipelinePolicy`] from loaded configuration.
     pub fn from_config(config: &Config) -> Self {
+        let report_formats = config
+            .report
+            .resolved_formats()
+            .unwrap_or_else(|_| DEFAULT_REPORT_FORMATS.to_vec());
         Self {
             pipeline_version: config.pipeline_version(),
             duplicate_threshold: config.duplicates.threshold,
             max_duplicate_suggestions: config.duplicates.max_suggestions,
             verification: VerificationPolicy::from_config(config),
+            report_formats,
         }
     }
 }
@@ -106,6 +116,8 @@ pub struct RunStats {
 
 /// Result of executing the checkpointed triage pipeline.
 #[derive(Debug, Clone)]
+// Preserve unboxed `MorningReport`/`WrittenReports` fields for public API compatibility.
+#[allow(clippy::large_enum_variant)]
 pub enum PipelineOutcome {
     /// All issues were processed (or reused) and final reports were written.
     Completed {
@@ -186,6 +198,8 @@ pub struct WatchStats {
 
 /// Result of executing a watch session.
 #[derive(Debug, Clone)]
+// Preserve unboxed `MorningReport`/`WrittenReports` fields for public API compatibility.
+#[allow(clippy::large_enum_variant)]
 pub enum WatchOutcome {
     /// Watch loop stopped cleanly due to `--cycles`, `--duration`, or cancellation.
     Completed {
@@ -320,14 +334,24 @@ pub fn stage_verify_with_policy(
     verify_issue_with_policy(issue, analysis, issues_by_number, policy)
 }
 
-/// Stage 5: Build and write deterministic morning reports to `out_dir`.
+/// Stage 5: Build and write deterministic morning reports to `out_dir` using the default formats.
 pub fn stage_report(
     source_label: &str,
     verified: &[VerifiedIssue],
     out_dir: &Path,
 ) -> Result<(MorningReport, WrittenReports), ReportError> {
+    stage_report_with_formats(source_label, verified, out_dir, &DEFAULT_REPORT_FORMATS)
+}
+
+/// Stage 5 (configured): Build and write deterministic morning reports in the selected `formats`.
+pub fn stage_report_with_formats(
+    source_label: &str,
+    verified: &[VerifiedIssue],
+    out_dir: &Path,
+    formats: &[ReportFormat],
+) -> Result<(MorningReport, WrittenReports), ReportError> {
     let report = MorningReport::from_verified(source_label, verified);
-    let written = write_reports(out_dir, &report)?;
+    let written = write_reports_with_formats(out_dir, &report, formats)?;
     Ok((report, written))
 }
 
@@ -555,7 +579,12 @@ pub fn run_pipeline_with_policy<C: Classifier + ?Sized>(
         store.save_snapshot(&snapshot)?;
     }
 
-    let (report, written) = stage_report(config.source_label, &verified_results, config.out_dir)?;
+    let (report, written) = stage_report_with_formats(
+        config.source_label,
+        &verified_results,
+        config.out_dir,
+        &policy.report_formats,
+    )?;
     store.append_log(&LogEvent::run_completed(
         processed,
         reused,

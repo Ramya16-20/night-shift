@@ -9,8 +9,10 @@ use night_shift::intake::fixture::FixtureSource;
 use night_shift::intake::{FetchRequest, IssueSource};
 use night_shift::model::{Category, Issue};
 use night_shift::report::{
-    render_json, render_markdown, write_reports, MorningReport, ReportSummary, DRY_RUN_FOOTER,
-    JSON_REPORT_FILE, MARKDOWN_REPORT_FILE, REPORT_SCHEMA_VERSION,
+    render_csv, render_html, render_json, render_markdown, write_reports,
+    write_reports_with_formats, MorningReport, ReportFormat, ReportSummary, CSV_REPORT_FILE,
+    DRY_RUN_FOOTER, HTML_DRY_RUN_FOOTER, HTML_REPORT_FILE, JSON_REPORT_FILE, MARKDOWN_REPORT_FILE,
+    REPORT_SCHEMA_VERSION,
 };
 use night_shift::verify::{verify_analyses, Status, SKIPPED_CLOSED_REASON};
 
@@ -198,4 +200,42 @@ fn generating_reports_twice_produces_byte_identical_files() {
     let json_a = fs::read(&written_a.json_path).expect("read json A");
     let json_b = fs::read(&written_b.json_path).expect("read json B");
     assert_eq!(json_a, json_b);
+}
+
+#[test]
+fn csv_and_html_fixture_reports_are_deterministic_and_complete() {
+    let issues = load_fixture_issues();
+    let analyses = analyze_issues(&issues, &RuleClassifier::new());
+    let verified = verify_analyses(&issues, &analyses);
+    let report = MorningReport::from_verified("fixture fixtures/issues.json", &verified);
+
+    let dir_a = TempDir::new("csv-html-a");
+    let dir_b = TempDir::new("csv-html-b");
+    let formats = [ReportFormat::Csv, ReportFormat::Html];
+
+    let written_a = write_reports_with_formats(&dir_a.path, &report, &formats).expect("write A");
+    let written_b = write_reports_with_formats(&dir_b.path, &report, &formats).expect("write B");
+
+    assert!(written_a.path_for(ReportFormat::Markdown).is_none());
+    assert!(written_a.path_for(ReportFormat::Json).is_none());
+    assert!(!dir_a.path.join(MARKDOWN_REPORT_FILE).exists());
+    assert!(!dir_a.path.join(JSON_REPORT_FILE).exists());
+
+    let csv_a = fs::read(dir_a.path.join(CSV_REPORT_FILE)).expect("read csv A");
+    let csv_b = fs::read(dir_b.path.join(CSV_REPORT_FILE)).expect("read csv B");
+    assert_eq!(csv_a, csv_b);
+    assert_eq!(written_a.csv_path, Some(dir_a.path.join(CSV_REPORT_FILE)));
+    assert_eq!(written_b.csv_path, Some(dir_b.path.join(CSV_REPORT_FILE)));
+
+    let csv_text = String::from_utf8(csv_a).expect("utf-8 csv");
+    assert!(csv_text.contains("103,Add CSV export for the morning report"));
+
+    let html_a = fs::read(dir_a.path.join(HTML_REPORT_FILE)).expect("read html A");
+    let html_b = fs::read(dir_b.path.join(HTML_REPORT_FILE)).expect("read html B");
+    assert_eq!(html_a, html_b);
+    let html_text = String::from_utf8(html_a).expect("utf-8 html");
+    assert!(html_text.contains(HTML_DRY_RUN_FOOTER));
+    assert!(html_text.contains("Add CSV export for the morning report"));
+    assert_eq!(render_csv(&report).unwrap(), csv_text);
+    assert_eq!(render_html(&report), html_text);
 }

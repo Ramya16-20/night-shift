@@ -18,6 +18,7 @@ use crate::error::ConfigError;
 use crate::intake::github::{validate_api_base_url, DEFAULT_API_BASE};
 use crate::model::Category;
 use crate::normalize::stem;
+use crate::report::{parse_report_formats, ReportFormat, DEFAULT_REPORT_FORMATS};
 use crate::state::PIPELINE_VERSION;
 use crate::verify::MIN_CLASSIFICATION_CONFIDENCE;
 
@@ -46,6 +47,34 @@ pub struct Config {
     pub duplicates: DuplicatesConfig,
     /// GitHub REST API base URL and token environment variable name.
     pub github: GitHubConfig,
+    /// Report output format selection.
+    pub report: ReportConfig,
+}
+
+/// Configuration for generated morning report formats.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReportConfig {
+    /// Output formats to generate (`markdown`, `json`, `csv`, `html`).
+    pub formats: Vec<String>,
+}
+
+impl Default for ReportConfig {
+    fn default() -> Self {
+        Self {
+            formats: DEFAULT_REPORT_FORMATS
+                .iter()
+                .map(|fmt| fmt.as_str().to_string())
+                .collect(),
+        }
+    }
+}
+
+impl ReportConfig {
+    /// Validate, parse case-insensitively, and deduplicate configured report formats.
+    pub fn resolved_formats(&self) -> Result<Vec<ReportFormat>, String> {
+        parse_report_formats(&self.formats)
+    }
 }
 
 /// Configuration for classification rules and verification confidence threshold.
@@ -232,6 +261,10 @@ impl Config {
                 "github.token_env '{}' must be a non-empty valid environment variable name (ASCII letters, digits, or '_', not starting with a digit)",
                 self.github.token_env
             )));
+        }
+
+        if let Err(err) = self.report.resolved_formats() {
+            return Err(fail(format!("report.formats is invalid: {err}")));
         }
 
         Ok(())
@@ -432,8 +465,55 @@ mod tests {
         assert_eq!(cfg.duplicates.max_suggestions, 3);
         assert_eq!(cfg.github.api_base, "https://api.github.com");
         assert_eq!(cfg.github.token_env, "GITHUB_TOKEN");
+        assert_eq!(cfg.report.formats, vec!["markdown", "json"]);
+        assert_eq!(
+            cfg.report.resolved_formats().unwrap(),
+            vec![ReportFormat::Markdown, ReportFormat::Json]
+        );
         assert!(cfg.has_default_triage_settings());
         assert_eq!(cfg.pipeline_version(), PIPELINE_VERSION);
+    }
+
+    #[test]
+    fn report_config_validates_and_dedupes_and_reports_file_path() {
+        let temp = TempDir::new("report-formats");
+
+        let ok_path = temp.path.join("ok.toml");
+        fs::write(
+            &ok_path,
+            "[report]\nformats = [\"CSV\", \"html\", \"csv\"]\n",
+        )
+        .unwrap();
+        let loaded = Config::load_from_dir(&temp.path, Some(Path::new("ok.toml"))).unwrap();
+        assert_eq!(
+            loaded.report.resolved_formats().unwrap(),
+            vec![ReportFormat::Csv, ReportFormat::Html]
+        );
+        // Report formats do not alter triage pipeline_version.
+        assert!(loaded.has_default_triage_settings());
+        assert_eq!(loaded.pipeline_version(), PIPELINE_VERSION);
+
+        let empty_path = temp.path.join("empty.toml");
+        fs::write(&empty_path, "[report]\nformats = []\n").unwrap();
+        let err = Config::load_from_dir(&temp.path, Some(Path::new("empty.toml"))).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("empty.toml"), "{msg}");
+        assert!(msg.contains("markdown, json, csv, html"), "{msg}");
+
+        let bad_path = temp.path.join("bad-fmt.toml");
+        fs::write(&bad_path, "[report]\nformats = [\"xml\"]\n").unwrap();
+        let err = Config::load_from_dir(&temp.path, Some(Path::new("bad-fmt.toml"))).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("bad-fmt.toml"), "{msg}");
+        assert!(msg.contains("xml"), "{msg}");
+        assert!(msg.contains("markdown, json, csv, html"), "{msg}");
+
+        let unknown_path = temp.path.join("unknown-report-key.toml");
+        fs::write(&unknown_path, "[report]\nformat = \"csv\"\n").unwrap();
+        let err = Config::load_from_dir(&temp.path, Some(Path::new("unknown-report-key.toml")))
+            .unwrap_err();
+        assert!(matches!(err, ConfigError::Parse { .. }));
+        assert!(err.to_string().contains("unknown-report-key.toml"));
     }
 
     #[test]

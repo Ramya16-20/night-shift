@@ -35,3 +35,9 @@ api_base = "https://api.github.com"
 # Name of the environment variable holding the optional API token.
 # Empty or whitespace-only values are treated as no token.
 token_env = "GITHUB_TOKEN"
+
+[report]
+# Report output formats to write (non-empty, case-insensitive, deduplicated).
+# Allowed values: "markdown", "json", "csv", "html".
+# Override via CLI: --format csv,html (or repeated --format csv --format html).
+# formats = ["markdown", "json"]

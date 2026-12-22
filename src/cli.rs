@@ -52,6 +52,10 @@ pub struct TriageArgs {
     #[arg(long, value_name = "DIR", default_value = DEFAULT_OUT_DIR)]
     pub out: PathBuf,
 
+    /// Report format(s): markdown, json, csv, html (comma-separated or repeated).
+    #[arg(long = "format", value_name = "FORMAT", value_delimiter = ',')]
+    pub format: Option<Vec<String>>,
+
     /// Run in dry-run mode (performs no GitHub writes).
     #[arg(long)]
     pub dry_run: bool,
