@@ -6,7 +6,11 @@
 //! classification with confidence and verbatim evidence, and duplicate
 //! suggestion detection. Issue 04 adds evidence/policy verification,
 //! human-review routing, closed-issue skipping, and deterministic Markdown/JSON
-//! morning report generation. Checkpoint resume is planned for later issues.
+//! morning report generation. Issue 05 adds native Rust durable checkpoints
+//! (`state.json`), append-only run logging (`log.jsonl`), explicit pipeline
+//! stages (`intake -> classify -> duplicates -> verify -> report`),
+//! restart/resume without duplicate work, idempotent replay, and demo/test
+//! `--fail-after` fault injection.
 
 pub mod classify;
 pub mod cli;
@@ -15,7 +19,9 @@ pub mod error;
 pub mod intake;
 pub mod model;
 pub mod normalize;
+pub mod pipeline;
 pub mod report;
+pub mod state;
 pub mod verify;
 
 use std::collections::BTreeMap;
@@ -33,10 +39,12 @@ use crate::duplicates::suggest_duplicates;
 use crate::error::TriageError;
 use crate::intake::fixture::FixtureSource;
 use crate::intake::github::GitHubSource;
-use crate::intake::{FetchRequest, IssueSource};
+use crate::intake::FetchRequest;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
-use crate::report::{write_reports, MorningReport};
-use crate::verify::verify_analyses;
+use crate::pipeline::{
+    run_pipeline, stage_intake, PipelineConfig, PipelineOutcome, INTERRUPT_EXIT_CODE,
+};
+use crate::state::{fixture_source_fingerprint, github_source_fingerprint};
 
 /// Binary name used in CLI output.
 pub const BIN_NAME: &str = "night-shift";
@@ -163,12 +171,16 @@ where
             ExitCode::SUCCESS
         }
         Some(Command::Triage(triage_args)) => match execute_triage(&triage_args) {
-            Ok(summary) => {
+            Ok(TriageRun::Completed(summary)) => {
                 if triage_args.dry_run {
                     eprintln!("note: dry-run performs no GitHub writes");
                 }
                 println!("{summary}");
                 ExitCode::SUCCESS
+            }
+            Ok(TriageRun::Interrupted(message)) => {
+                eprintln!("interrupted: {message}");
+                ExitCode::from(INTERRUPT_EXIT_CODE)
             }
             Err(err) => {
                 eprintln!("error: {err}");
@@ -178,42 +190,75 @@ where
     }
 }
 
-fn execute_triage(args: &TriageArgs) -> Result<String, TriageError> {
+enum TriageRun {
+    Completed(String),
+    Interrupted(String),
+}
+
+fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
     let request = FetchRequest {
         since: args.since.clone(),
         etag: None,
         max_issues: args.max_issues,
     };
 
-    let (source_label, issues) = if let Some(repo) = &args.repo {
+    let (source_label, source_fingerprint, fetch_result) = if let Some(repo) = &args.repo {
         let token = std::env::var("GITHUB_TOKEN").ok();
         let source = GitHubSource::new(repo, token)?;
-        let result = source.fetch(&request)?;
-        (format!("github {}", source.repo()), result.issues)
+        let result = stage_intake(&source, &request)?;
+        let canonical_repo = source.repo();
+        (
+            format!("github {canonical_repo}"),
+            github_source_fingerprint(&canonical_repo),
+            result,
+        )
     } else {
         let path = args
             .fixture
             .clone()
             .unwrap_or_else(|| DEFAULT_FIXTURE_PATH.into());
         let source = FixtureSource::new(&path);
-        let result = source.fetch(&request)?;
-        (format!("fixture {}", path.display()), result.issues)
+        let result = stage_intake(&source, &request)?;
+        (
+            format!("fixture {}", path.display()),
+            fixture_source_fingerprint(&path),
+            result,
+        )
     };
 
-    let analyses = analyze_issues(&issues, &RuleClassifier::new());
-    let verified = verify_analyses(&issues, &analyses);
-    let report = MorningReport::from_verified(&source_label, &verified);
-    let written = write_reports(&args.out, &report)?;
+    let config = PipelineConfig {
+        source_label: &source_label,
+        source_fingerprint: &source_fingerprint,
+        state_dir: &args.state_dir,
+        out_dir: &args.out,
+        fail_after: args.fail_after,
+    };
 
-    Ok(format!(
-        "fetched {} issue(s) from {}\nsuggested={} needs_review={} skipped={} duplicate_suggestions={}\nreport markdown: {}\nreport json: {}",
-        report.summary.issues_fetched,
-        source_label,
-        report.summary.suggested,
-        report.summary.needs_review,
-        report.summary.skipped,
-        report.summary.duplicate_suggestions,
-        written.markdown_path.display(),
-        written.json_path.display()
-    ))
+    match run_pipeline(&config, &fetch_result, &RuleClassifier::new())? {
+        PipelineOutcome::Completed {
+            stats,
+            report,
+            written,
+        } => Ok(TriageRun::Completed(format!(
+            "fetched {} issue(s) from {}\nprocessed={} reused={} duplicates_recomputed={}\nsuggested={} needs_review={} skipped={} duplicate_suggestions={}\nreport markdown: {}\nreport json: {}",
+            report.summary.issues_fetched,
+            source_label,
+            stats.processed,
+            stats.reused,
+            stats.duplicates_recomputed,
+            report.summary.suggested,
+            report.summary.needs_review,
+            report.summary.skipped,
+            report.summary.duplicate_suggestions,
+            written.markdown_path.display(),
+            written.json_path.display()
+        ))),
+        PipelineOutcome::Interrupted { stats, reason } => Ok(TriageRun::Interrupted(format!(
+            "{reason} (processed={} reused={} duplicates_recomputed={}; state saved in '{}')",
+            stats.processed,
+            stats.reused,
+            stats.duplicates_recomputed,
+            args.state_dir.display()
+        ))),
+    }
 }
