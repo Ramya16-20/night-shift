@@ -1,0 +1,410 @@
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use night_shift::state::{StateSnapshot, StateStore, LOG_FILE, STATE_FILE};
+use serde_json::Value;
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock ok")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "night-shift-ops-test-{label}-{}-{nanos}-{seq}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn fixture_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join("issues.json")
+}
+
+fn cli_cmd() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_night-shift"))
+}
+
+fn run_cli(args: &[&str]) -> Output {
+    cli_cmd().args(args).output().expect("night-shift runs")
+}
+
+fn run_fixture_triage(state_dir: &std::path::Path, out_dir: &std::path::Path) {
+    let fixture = fixture_path();
+    let output = run_cli(&[
+        "triage",
+        "--fixture",
+        fixture.to_str().unwrap(),
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "fixture triage failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn top_level_help_lists_all_operator_commands() {
+    let output = run_cli(&["--help"]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    for cmd in ["triage", "doctor", "explain", "completions"] {
+        assert!(stdout.contains(cmd), "help missing '{cmd}':\n{stdout}");
+    }
+}
+
+#[test]
+fn doctor_offline_missing_state_dir_warns_without_creating_it_and_hides_token() {
+    let temp = TempDir::new("doctor-offline");
+    let state_dir = temp.path.join("not-created-yet");
+    let cfg_path = temp.path.join("night-shift.toml");
+    let env_name = "NIGHT_SHIFT_TEST_DOCTOR_SECRET_TOKEN";
+    let secret = "ghp_SUPERSECRET_SHOULD_NEVER_PRINT_12345";
+    fs::write(&cfg_path, format!("[github]\ntoken_env = \"{env_name}\"\n")).unwrap();
+
+    let output = cli_cmd()
+        .args([
+            "doctor",
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--fixture",
+            fixture_path().to_str().unwrap(),
+        ])
+        .env(env_name, secret)
+        .output()
+        .expect("doctor runs");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !state_dir.exists(),
+        "doctor must not create missing state_dir"
+    );
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stdout.contains("[ok] config:"), "{stdout}");
+    assert!(stdout.contains("[ok] report_formats:"), "{stdout}");
+    assert!(stdout.contains("[warn] state_dir:"), "{stdout}");
+    assert!(stdout.contains("[ok] credentials:"), "{stdout}");
+    assert!(stdout.contains(env_name), "{stdout}");
+    assert!(stdout.contains("set (value hidden)"), "{stdout}");
+    assert!(
+        !stdout.contains(secret) && !stderr.contains(secret),
+        "doctor leaked secret value"
+    );
+    assert!(!stdout.contains("[ok] online:") && !stdout.contains("online:"));
+
+    // Also confirm --json hides the secret and reports unset token as warn.
+    let json_output = cli_cmd()
+        .args([
+            "doctor",
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .env_remove(env_name)
+        .output()
+        .expect("doctor json runs");
+    assert_eq!(json_output.status.code(), Some(0));
+    let json_raw = String::from_utf8(json_output.stdout).unwrap();
+    let parsed: Value = serde_json::from_str(&json_raw).expect("valid doctor JSON");
+    assert_eq!(parsed["ok"], Value::Bool(true));
+    let checks = parsed["checks"].as_array().expect("checks array");
+    assert!(checks
+        .iter()
+        .any(|c| c["name"] == "config" && c["status"] == "ok"));
+    assert!(checks
+        .iter()
+        .any(|c| c["name"] == "state_dir" && c["status"] == "warn"));
+    assert!(checks
+        .iter()
+        .any(|c| c["name"] == "credentials" && c["status"] == "warn"));
+    for check in checks {
+        assert!(check["name"].is_string());
+        assert!(matches!(
+            check["status"].as_str(),
+            Some("ok" | "warn" | "fail")
+        ));
+        assert!(check["detail"].is_string());
+    }
+}
+
+#[test]
+fn doctor_validates_state_source_and_log_after_triage() {
+    let temp = TempDir::new("doctor-valid-state");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let fixture = fixture_path();
+    let ok_out = run_cli(&[
+        "doctor",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fixture",
+        fixture.to_str().unwrap(),
+    ]);
+    assert_eq!(ok_out.status.code(), Some(0));
+    let stdout = String::from_utf8(ok_out.stdout).unwrap();
+    assert!(stdout.contains("[ok] state_dir:"), "{stdout}");
+    assert!(stdout.contains("[ok] state:"), "{stdout}");
+    assert!(stdout.contains("source matches"), "{stdout}");
+    assert!(stdout.contains("[ok] log:"), "{stdout}");
+
+    // Checking against a different source (--repo) must fail.
+    let mismatch = run_cli(&[
+        "doctor",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--repo",
+        "owner/other",
+    ]);
+    assert_eq!(mismatch.status.code(), Some(1));
+    let mismatch_stdout = String::from_utf8(mismatch.stdout).unwrap();
+    assert!(
+        mismatch_stdout.contains("[fail] state:"),
+        "{mismatch_stdout}"
+    );
+    assert!(
+        mismatch_stdout.contains("source mismatch"),
+        "{mismatch_stdout}"
+    );
+
+    // Checking against a config with different triage thresholds must fail.
+    let cfg_path = temp.path.join("changed.toml");
+    fs::write(&cfg_path, "[duplicates]\nthreshold = 0.55\n").unwrap();
+    let cfg_mismatch = run_cli(&[
+        "doctor",
+        "--config",
+        cfg_path.to_str().unwrap(),
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fixture",
+        fixture.to_str().unwrap(),
+    ]);
+    assert_eq!(cfg_mismatch.status.code(), Some(1));
+    let cfg_stdout = String::from_utf8(cfg_mismatch.stdout).unwrap();
+    assert!(cfg_stdout.contains("[fail] state:"), "{cfg_stdout}");
+    assert!(cfg_stdout.contains("pipeline_version"), "{cfg_stdout}");
+}
+
+#[test]
+fn doctor_fails_on_invalid_config_corrupt_state_and_corrupt_log() {
+    let temp = TempDir::new("doctor-failures");
+    let state_dir = temp.path.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+
+    // Invalid config -> exit 1 (and JSON ok=false).
+    let bad_cfg = temp.path.join("bad.toml");
+    fs::write(&bad_cfg, "[classifier]\nmin_confidence = 2.0\n").unwrap();
+    let bad_cfg_out = run_cli(&[
+        "doctor",
+        "--config",
+        bad_cfg.to_str().unwrap(),
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(bad_cfg_out.status.code(), Some(1));
+    let parsed: Value = serde_json::from_slice(&bad_cfg_out.stdout).unwrap();
+    assert_eq!(parsed["ok"], Value::Bool(false));
+    assert!(parsed["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["name"] == "config" && c["status"] == "fail"));
+
+    // Corrupt state.json -> exit 1.
+    fs::write(state_dir.join(STATE_FILE), "{not valid json").unwrap();
+    let corrupt_out = run_cli(&["doctor", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(corrupt_out.status.code(), Some(1));
+    let corrupt_stdout = String::from_utf8(corrupt_out.stdout).unwrap();
+    assert!(corrupt_stdout.contains("[fail] state:"), "{corrupt_stdout}");
+
+    // Incompatible schema_version -> exit 1.
+    let mut bad_schema = StateSnapshot::new("fixture:test.json");
+    bad_schema.schema_version = 42;
+    StateStore::new(&state_dir)
+        .save_snapshot(&bad_schema)
+        .unwrap();
+    let schema_out = run_cli(&["doctor", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(schema_out.status.code(), Some(1));
+    let schema_stdout = String::from_utf8(schema_out.stdout).unwrap();
+    assert!(schema_stdout.contains("[fail] state:"), "{schema_stdout}");
+    assert!(schema_stdout.contains("schema_version"), "{schema_stdout}");
+
+    // Valid state.json with corrupt log.jsonl -> exit 1.
+    let good_snap = StateSnapshot::new("fixture:test.json");
+    StateStore::new(&state_dir)
+        .save_snapshot(&good_snap)
+        .unwrap();
+    fs::write(state_dir.join(LOG_FILE), "{broken-log-line\n").unwrap();
+    let log_out = run_cli(&["doctor", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(log_out.status.code(), Some(1));
+    let log_stdout = String::from_utf8(log_out.stdout).unwrap();
+    assert!(log_stdout.contains("[fail] log:"), "{log_stdout}");
+}
+
+#[test]
+fn doctor_reports_built_in_defaults_when_no_config_file_present() {
+    let temp = TempDir::new("doctor-defaults");
+    let state_dir = temp.path.join("state");
+    let output = cli_cmd()
+        .current_dir(&temp.path)
+        .args(["doctor", "--state-dir", state_dir.to_str().unwrap()])
+        .output()
+        .expect("doctor runs");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("built-in defaults"), "{stdout}");
+    assert!(stdout.contains("min_confidence=0.60"), "{stdout}");
+    assert!(stdout.contains("duplicate_threshold=0.35"), "{stdout}");
+    assert!(stdout.contains("max_suggestions=3"), "{stdout}");
+    assert!(stdout.contains("report_formats=markdown,json"), "{stdout}");
+}
+
+#[test]
+fn explain_reports_decisions_evidence_duplicates_reasons_and_json() {
+    let temp = TempDir::new("explain");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    // #101 -> suggested bug with evidence.
+    let out_101 = run_cli(&["explain", "101", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(out_101.status.code(), Some(0));
+    let text_101 = String::from_utf8(out_101.stdout).unwrap();
+    assert!(text_101.contains("Issue #101:"), "{text_101}");
+    assert!(text_101.contains("Decision: suggested"), "{text_101}");
+    assert!(text_101.contains("Category: bug"), "{text_101}");
+    assert!(text_101.contains("Evidence:"), "{text_101}");
+    assert!(text_101.contains("labels: \"bug\""), "{text_101}");
+    assert!(text_101.contains("Review reasons: none"), "{text_101}");
+    assert!(text_101.contains("Hashes: content="), "{text_101}");
+
+    // #102 -> duplicate suggestion referencing #101.
+    let out_102 = run_cli(&["explain", "102", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(out_102.status.code(), Some(0));
+    let text_102 = String::from_utf8(out_102.stdout).unwrap();
+    assert!(text_102.contains("Duplicate suggestions:"), "{text_102}");
+    assert!(text_102.contains("#101 similarity="), "{text_102}");
+
+    // #105 -> needs_review with reasons.
+    let out_105 = run_cli(&["explain", "105", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(out_105.status.code(), Some(0));
+    let text_105 = String::from_utf8(out_105.stdout).unwrap();
+    assert!(text_105.contains("Decision: needs_review"), "{text_105}");
+    assert!(text_105.contains("Review reasons:"), "{text_105}");
+    assert!(!text_105.contains("Review reasons: none"), "{text_105}");
+
+    // #106 -> skipped (closed).
+    let out_106 = run_cli(&["explain", "106", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(out_106.status.code(), Some(0));
+    let text_106 = String::from_utf8(out_106.stdout).unwrap();
+    assert!(text_106.contains("Decision: skipped"), "{text_106}");
+    assert!(text_106.contains("issue is closed"), "{text_106}");
+
+    // --json parses with expected fields and deterministic keys.
+    let out_json = run_cli(&[
+        "explain",
+        "101",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(out_json.status.code(), Some(0));
+    let json_text = String::from_utf8(out_json.stdout).unwrap();
+    let parsed: Value = serde_json::from_str(&json_text).expect("valid explain JSON");
+    assert_eq!(parsed["number"], Value::from(101));
+    assert_eq!(parsed["decision"], Value::from("suggested"));
+    for key in [
+        "number",
+        "decision",
+        "content_hash",
+        "basis_hash",
+        "classification",
+        "duplicate_suggestions",
+        "verified",
+        "issue",
+    ] {
+        assert!(
+            parsed.get(key).is_some(),
+            "missing key '{key}': {json_text}"
+        );
+    }
+
+    // Unknown issue #999 -> exit 1 listing available issues.
+    let out_999 = run_cli(&["explain", "999", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(out_999.status.code(), Some(1));
+    let err_999 = String::from_utf8(out_999.stderr).unwrap();
+    assert!(err_999.contains("999"), "{err_999}");
+    for num in ["101", "102", "103", "104", "105", "106"] {
+        assert!(err_999.contains(num), "missing {num} in: {err_999}");
+    }
+}
+
+#[test]
+fn explain_missing_state_file_exits_one_with_clear_message() {
+    let temp = TempDir::new("explain-missing");
+    let state_dir = temp.path.join("empty");
+    let output = run_cli(&["explain", "101", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("no state found at"), "{stderr}");
+    assert!(stderr.contains("run triage first"), "{stderr}");
+}
+
+#[test]
+fn completions_generate_scripts_and_reject_invalid_shell() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let output = run_cli(&["completions", shell]);
+        assert!(
+            output.status.success(),
+            "shell {shell} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(!stdout.trim().is_empty(), "shell {shell} output empty");
+        assert!(
+            stdout.contains("night-shift"),
+            "shell {shell} missing binary name"
+        );
+    }
+
+    let bad = run_cli(&["completions", "cmdexe"]);
+    assert_eq!(bad.status.code(), Some(2));
+}

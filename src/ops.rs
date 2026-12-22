@@ -1,0 +1,803 @@
+//! Operator commands: `doctor`, `explain`, and `completions`.
+
+use std::fmt::{self, Write as _};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use clap::CommandFactory;
+use serde::{Deserialize, Serialize};
+
+use crate::cli::{Cli, CompletionsArgs, DoctorArgs, ExplainArgs};
+use crate::config::Config;
+use crate::error::StateError;
+use crate::intake::github::{fetch_rate_limit, parse_repo, HttpTransport, UreqTransport};
+use crate::model::{Classification, DuplicateSuggestion, Evidence, Issue};
+use crate::state::{
+    fixture_source_fingerprint, github_source_fingerprint_with_base, IssueRecord, StateSnapshot,
+    StateStore, VerifiedOutcome, STATE_SCHEMA_VERSION,
+};
+use crate::verify::Status;
+use crate::BIN_NAME;
+
+static PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Number of hex characters displayed for short content and basis hashes in `explain`.
+const SHORT_HASH_LEN: usize = 12;
+
+/// Status level for an individual [`DoctorCheck`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    /// Check passed with no issues.
+    Ok,
+    /// Non-fatal condition worth noting (still exits `0`).
+    Warn,
+    /// Fatal condition that causes `doctor` to exit `1`.
+    Fail,
+}
+
+impl CheckStatus {
+    /// Stable lowercase status name (`"ok"`, `"warn"`, `"fail"`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Warn => "warn",
+            Self::Fail => "fail",
+        }
+    }
+}
+
+impl fmt::Display for CheckStatus {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// Result of a single health check performed by `night-shift doctor`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoctorCheck {
+    /// Stable machine-readable check identifier.
+    pub name: String,
+    /// Check outcome (`ok`, `warn`, or `fail`).
+    pub status: CheckStatus,
+    /// Human-readable explanation of the outcome.
+    pub detail: String,
+}
+
+impl DoctorCheck {
+    /// Construct a new [`DoctorCheck`].
+    pub fn new(name: impl Into<String>, status: CheckStatus, detail: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            status,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// Aggregated report produced by `night-shift doctor`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoctorReport {
+    /// `true` when no check has status [`CheckStatus::Fail`].
+    pub ok: bool,
+    /// Ordered list of performed checks.
+    pub checks: Vec<DoctorCheck>,
+}
+
+impl DoctorReport {
+    /// Build a [`DoctorReport`] from checks, setting `ok` based on the absence of failures.
+    pub fn from_checks(checks: Vec<DoctorCheck>) -> Self {
+        let ok = !checks.iter().any(|check| check.status == CheckStatus::Fail);
+        Self { ok, checks }
+    }
+
+    /// Render deterministic human-readable status lines (`[ok]`, `[warn]`, `[fail]`).
+    pub fn render_text(&self) -> String {
+        let mut out = String::new();
+        for check in &self.checks {
+            let _ = writeln!(out, "[{}] {}: {}", check.status, check.name, check.detail);
+        }
+        out
+    }
+
+    /// Render deterministic pretty-printed JSON with a trailing newline.
+    pub fn render_json(&self) -> Result<String, serde_json::Error> {
+        let mut json = serde_json::to_string_pretty(self)?;
+        json.push('\n');
+        Ok(json)
+    }
+}
+
+/// Execute `night-shift doctor`, remaining offline unless `args.online` is set.
+pub fn run_doctor(args: &DoctorArgs) -> DoctorReport {
+    if args.online {
+        let transport = UreqTransport::new();
+        run_doctor_with_transport(args, Some(&transport))
+    } else {
+        run_doctor_with_transport::<UreqTransport>(args, None)
+    }
+}
+
+/// Execute `night-shift doctor` using an optional caller-supplied [`HttpTransport`]
+/// for the `--online` check (no network activity occurs unless `args.online` is `true`).
+pub fn run_doctor_with_transport<T: HttpTransport>(
+    args: &DoctorArgs,
+    transport: Option<&T>,
+) -> DoctorReport {
+    let mut checks = Vec::new();
+
+    let loaded_config = match Config::load_with_source(args.config.as_deref()) {
+        Ok((config, source_path)) => {
+            let source_label = source_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "built-in defaults".to_string());
+            let format_list = config
+                .report
+                .resolved_formats()
+                .map(|formats| {
+                    formats
+                        .iter()
+                        .map(|fmt| fmt.as_str())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .unwrap_or_else(|_| config.report.formats.join(","));
+            checks.push(DoctorCheck::new(
+                "config",
+                CheckStatus::Ok,
+                format!(
+                    "source={source_label}; min_confidence={:.2}, duplicate_threshold={:.2}, max_suggestions={}, report_formats={format_list}, api_base={}, token_env={}",
+                    config.classifier.min_confidence,
+                    config.duplicates.threshold,
+                    config.duplicates.max_suggestions,
+                    config.github.api_base,
+                    config.github.token_env,
+                ),
+            ));
+            checks.push(DoctorCheck::new(
+                "report_formats",
+                CheckStatus::Ok,
+                format!("valid ({format_list})"),
+            ));
+            Some(config)
+        }
+        Err(err) => {
+            checks.push(DoctorCheck::new(
+                "config",
+                CheckStatus::Fail,
+                err.to_string(),
+            ));
+            None
+        }
+    };
+
+    checks.push(check_state_dir(&args.state_dir));
+
+    let store = StateStore::new(&args.state_dir);
+    checks.push(check_state_file(
+        &store,
+        loaded_config.as_ref(),
+        args.fixture.as_deref(),
+        args.repo.as_deref(),
+    ));
+    checks.push(check_log_file(&store));
+
+    if let Some(config) = loaded_config.as_ref() {
+        let token_env = &config.github.token_env;
+        let token_value = std::env::var(token_env)
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        let fixture_note = if args.fixture.is_some() {
+            " (not required in fixture mode)"
+        } else {
+            ""
+        };
+        let cred_check = if token_value.is_some() {
+            DoctorCheck::new(
+                "credentials",
+                CheckStatus::Ok,
+                format!("env var '{token_env}' is set (value hidden){fixture_note}"),
+            )
+        } else {
+            let suffix = if args.fixture.is_some() {
+                " (optional; not required in fixture mode)"
+            } else {
+                " (optional for public repos; lower rate limits apply)"
+            };
+            DoctorCheck::new(
+                "credentials",
+                CheckStatus::Warn,
+                format!("env var '{token_env}' is unset or blank{suffix}"),
+            )
+        };
+        checks.push(cred_check);
+
+        if args.online {
+            let online_check = match transport {
+                Some(http) => {
+                    check_online_rate_limit(&config.github.api_base, token_value.as_deref(), http)
+                }
+                None => DoctorCheck::new(
+                    "online",
+                    CheckStatus::Fail,
+                    "no HTTP transport configured for online check",
+                ),
+            };
+            checks.push(online_check);
+        }
+    }
+
+    DoctorReport::from_checks(checks)
+}
+
+/// Perform the read-only `GET <api_base>/rate_limit` check for `doctor --online`.
+pub fn check_online_rate_limit<T: HttpTransport>(
+    api_base: &str,
+    token: Option<&str>,
+    transport: &T,
+) -> DoctorCheck {
+    match fetch_rate_limit(api_base, token, transport) {
+        Ok(info) if info.remaining == 0 => DoctorCheck::new(
+            "online",
+            CheckStatus::Warn,
+            format!(
+                "GET {}/rate_limit succeeded; core rate limit exhausted (remaining=0/{}, reset={})",
+                api_base.trim_end_matches('/'),
+                info.limit,
+                info.reset
+            ),
+        ),
+        Ok(info) => DoctorCheck::new(
+            "online",
+            CheckStatus::Ok,
+            format!(
+                "GET {}/rate_limit succeeded; core remaining={}/{}, reset={}",
+                api_base.trim_end_matches('/'),
+                info.remaining,
+                info.limit,
+                info.reset
+            ),
+        ),
+        Err(err) => DoctorCheck::new(
+            "online",
+            CheckStatus::Fail,
+            format!(
+                "GET {}/rate_limit failed: {err}",
+                api_base.trim_end_matches('/')
+            ),
+        ),
+    }
+}
+
+fn check_state_dir(dir: &Path) -> DoctorCheck {
+    match fs::metadata(dir) {
+        Ok(meta) if !meta.is_dir() => DoctorCheck::new(
+            "state_dir",
+            CheckStatus::Fail,
+            format!("'{}' exists and is not a directory", dir.display()),
+        ),
+        Ok(_) => match probe_writable(dir) {
+            Ok(()) => DoctorCheck::new(
+                "state_dir",
+                CheckStatus::Ok,
+                format!("'{}' exists and is writable", dir.display()),
+            ),
+            Err(err) => DoctorCheck::new(
+                "state_dir",
+                CheckStatus::Fail,
+                format!("'{}' is not writable: {err}", dir.display()),
+            ),
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => DoctorCheck::new(
+            "state_dir",
+            CheckStatus::Warn,
+            format!(
+                "'{}' does not exist yet (will be created on first run)",
+                dir.display()
+            ),
+        ),
+        Err(err) => DoctorCheck::new(
+            "state_dir",
+            CheckStatus::Fail,
+            format!("failed to inspect '{}': {err}", dir.display()),
+        ),
+    }
+}
+
+fn probe_writable(dir: &Path) -> io::Result<()> {
+    let seq = PROBE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let probe_path = dir.join(format!(
+        ".night-shift-doctor-{}-{nanos}-{seq}.tmp",
+        std::process::id()
+    ));
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe_path)?;
+    drop(file);
+    fs::remove_file(&probe_path)?;
+    Ok(())
+}
+
+fn check_state_file(
+    store: &StateStore,
+    config: Option<&Config>,
+    fixture: Option<&Path>,
+    repo: Option<&str>,
+) -> DoctorCheck {
+    let path = store.state_path();
+
+    // Validate explicit --repo syntax even when state.json does not exist yet.
+    let canonical_repo = if let Some(raw_repo) = repo {
+        match parse_repo(raw_repo) {
+            Ok((owner, name)) => Some(format!("{owner}/{name}")),
+            Err(err) => {
+                return DoctorCheck::new("state", CheckStatus::Fail, err.to_string());
+            }
+        }
+    } else {
+        None
+    };
+
+    let snapshot = match store.load_raw_if_exists() {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => {
+            return DoctorCheck::new(
+                "state",
+                CheckStatus::Ok,
+                format!(
+                    "'{}' not present yet (will be created on first run)",
+                    path.display()
+                ),
+            );
+        }
+        Err(err) => {
+            return DoctorCheck::new("state", CheckStatus::Fail, err.to_string());
+        }
+    };
+
+    let Some(cfg) = config else {
+        if snapshot.schema_version != STATE_SCHEMA_VERSION {
+            let err = StateError::IncompatibleSchemaVersion {
+                path,
+                found: snapshot.schema_version,
+                expected: STATE_SCHEMA_VERSION,
+            };
+            return DoctorCheck::new("state", CheckStatus::Fail, err.to_string());
+        }
+        return DoctorCheck::new(
+            "state",
+            CheckStatus::Warn,
+            format!(
+                "'{}' parsed (schema_version={}, issues={}), but pipeline_version compatibility check was skipped because config failed to load",
+                path.display(),
+                snapshot.schema_version,
+                snapshot.issues.len()
+            ),
+        );
+    };
+
+    let expected_source = if let Some(ref repo_name) = canonical_repo {
+        github_source_fingerprint_with_base(repo_name, &cfg.github.api_base)
+    } else if let Some(fixture_path) = fixture {
+        fixture_source_fingerprint(fixture_path)
+    } else {
+        snapshot.source.clone()
+    };
+
+    let expected_pipeline_version = cfg.pipeline_version();
+    if let Err(err) =
+        snapshot.validate_with_pipeline_version(&path, &expected_source, &expected_pipeline_version)
+    {
+        return DoctorCheck::new("state", CheckStatus::Fail, err.to_string());
+    }
+
+    let source_note = if canonical_repo.is_some() || fixture.is_some() {
+        "source matches"
+    } else {
+        "source not specified"
+    };
+    DoctorCheck::new(
+        "state",
+        CheckStatus::Ok,
+        format!(
+            "'{}' valid (schema_version={}, pipeline_version={}, source={}, issues={}, {source_note})",
+            path.display(),
+            snapshot.schema_version,
+            snapshot.pipeline_version,
+            snapshot.source,
+            snapshot.issues.len()
+        ),
+    )
+}
+
+fn check_log_file(store: &StateStore) -> DoctorCheck {
+    let path = store.log_path();
+    match fs::metadata(&path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => DoctorCheck::new(
+            "log",
+            CheckStatus::Ok,
+            format!("'{}' not present yet", path.display()),
+        ),
+        Err(err) => DoctorCheck::new(
+            "log",
+            CheckStatus::Fail,
+            format!("failed to inspect '{}': {err}", path.display()),
+        ),
+        Ok(_) => match store.read_log() {
+            Ok(events) => DoctorCheck::new(
+                "log",
+                CheckStatus::Ok,
+                format!("'{}' valid ({} event(s))", path.display(), events.len()),
+            ),
+            Err(err) => DoctorCheck::new("log", CheckStatus::Fail, err.to_string()),
+        },
+    }
+}
+
+/// Map a stored [`Status`] to the short operator decision string used by `explain`.
+pub fn decision_label(status: Status) -> &'static str {
+    match status {
+        Status::Suggested => "suggested",
+        Status::NeedsHumanReview => "needs_review",
+        Status::SkippedClosed => "skipped",
+    }
+}
+
+/// JSON output payload emitted by `night-shift explain <NUMBER> --json`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ExplainOutput<'a> {
+    /// Issue number.
+    pub number: u64,
+    /// Human-friendly decision string (`suggested`, `needs_review`, or `skipped`).
+    pub decision: &'static str,
+    /// Deterministic SHA-256 content hash.
+    pub content_hash: &'a str,
+    /// Deterministic SHA-256 basis hash over earlier issues.
+    pub basis_hash: &'a str,
+    /// Stored classification result.
+    pub classification: &'a Classification,
+    /// Duplicate suggestions computed for this issue.
+    pub duplicate_suggestions: &'a [DuplicateSuggestion],
+    /// Stored verification outcome.
+    pub verified: &'a VerifiedOutcome,
+    /// Stored issue payload when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue: Option<&'a Issue>,
+}
+
+impl<'a> ExplainOutput<'a> {
+    /// Build an [`ExplainOutput`] from a stored [`IssueRecord`].
+    pub fn from_record(record: &'a IssueRecord) -> Self {
+        Self {
+            number: record.number,
+            decision: decision_label(record.verified.status),
+            content_hash: &record.content_hash,
+            basis_hash: &record.basis_hash,
+            classification: &record.classification,
+            duplicate_suggestions: &record.duplicate_suggestions,
+            verified: &record.verified,
+            issue: record.issue.as_ref(),
+        }
+    }
+}
+
+/// Execute `night-shift explain <NUMBER>` and return formatted text or JSON output.
+pub fn run_explain(args: &ExplainArgs) -> Result<String, String> {
+    let store = StateStore::new(&args.state_dir);
+    let state_path = store.state_path();
+
+    let snapshot = store
+        .load_raw_if_exists()
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "no state found at {}; run triage first",
+                state_path.display()
+            )
+        })?;
+
+    if snapshot.schema_version != STATE_SCHEMA_VERSION {
+        return Err(StateError::IncompatibleSchemaVersion {
+            path: state_path,
+            found: snapshot.schema_version,
+            expected: STATE_SCHEMA_VERSION,
+        }
+        .to_string());
+    }
+
+    let Some(record) = snapshot.issues.get(&args.number) else {
+        let available = if snapshot.issues.is_empty() {
+            "none".to_string()
+        } else {
+            snapshot
+                .issues
+                .keys()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        return Err(format!(
+            "issue #{} not found in '{}'; available issues: {available}",
+            args.number,
+            state_path.display()
+        ));
+    };
+
+    if args.json {
+        let payload = ExplainOutput::from_record(record);
+        let mut json = serde_json::to_string_pretty(&payload)
+            .map_err(|err| format!("failed to serialize explanation JSON: {err}"))?;
+        json.push('\n');
+        Ok(json)
+    } else {
+        Ok(render_explain_text(record, &snapshot))
+    }
+}
+
+fn render_explain_text(record: &IssueRecord, snapshot: &StateSnapshot) -> String {
+    let mut out = String::new();
+    match &record.issue {
+        Some(issue) => {
+            let _ = writeln!(out, "Issue #{}: {}", record.number, issue.title);
+            let _ = writeln!(out, "State: {}", issue.state);
+            let _ = writeln!(out, "URL: {}", issue.html_url);
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "Issue #{} (issue payload not stored in state)",
+                record.number
+            );
+        }
+    }
+
+    let _ = writeln!(out, "Decision: {}", decision_label(record.verified.status));
+    let _ = writeln!(
+        out,
+        "Category: {} (confidence: {:.2})",
+        record.classification.category, record.classification.confidence
+    );
+
+    if record.classification.evidence.is_empty() {
+        out.push_str("Evidence: none\n");
+    } else {
+        out.push_str("Evidence:\n");
+        for ev in &record.classification.evidence {
+            write_evidence_line(&mut out, "  ", ev, snapshot);
+        }
+    }
+
+    let duplicates = &record.verified.duplicates;
+    if duplicates.is_empty() {
+        out.push_str("Duplicate suggestions: none\n");
+    } else {
+        out.push_str("Duplicate suggestions:\n");
+        for dup in duplicates {
+            let _ = writeln!(
+                out,
+                "  - #{} similarity={:.2}",
+                dup.candidate_number, dup.similarity
+            );
+            for ev in &dup.evidence {
+                write_evidence_line(&mut out, "    ", ev, snapshot);
+            }
+        }
+    }
+
+    let dropped_count = record
+        .duplicate_suggestions
+        .len()
+        .saturating_sub(duplicates.len());
+    if dropped_count > 0 {
+        let _ = writeln!(
+            out,
+            "Note: {dropped_count} duplicate suggestion(s) dropped during verification"
+        );
+    }
+
+    if record.verified.reasons.is_empty() {
+        out.push_str("Review reasons: none\n");
+    } else {
+        out.push_str("Review reasons:\n");
+        for reason in &record.verified.reasons {
+            let _ = writeln!(out, "  - {reason}");
+        }
+    }
+
+    let _ = writeln!(
+        out,
+        "Hashes: content={} basis={}",
+        short_hash(&record.content_hash),
+        short_hash(&record.basis_hash)
+    );
+    out
+}
+
+fn write_evidence_line(out: &mut String, indent: &str, ev: &Evidence, snapshot: &StateSnapshot) {
+    let url = snapshot
+        .issues
+        .get(&ev.issue_number)
+        .and_then(|rec| rec.issue.as_ref())
+        .map(|issue| issue.html_url.as_str());
+    match url {
+        Some(source_url) => {
+            let _ = writeln!(out, "{indent}- {}: {:?} ({source_url})", ev.field, ev.quote);
+        }
+        None => {
+            let _ = writeln!(out, "{indent}- {}: {:?}", ev.field, ev.quote);
+        }
+    }
+}
+
+fn short_hash(hash: &str) -> &str {
+    hash.get(..SHORT_HASH_LEN).unwrap_or(hash)
+}
+
+/// Generate shell completion script for `args.shell` and write it to `stdout`.
+pub fn run_completions(args: &CompletionsArgs) -> io::Result<()> {
+    let mut cmd = Cli::command();
+    let mut stdout = io::stdout().lock();
+    clap_complete::generate(args.shell, &mut cmd, BIN_NAME, &mut stdout);
+    stdout.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::intake::github::HttpResponse;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    type RecordedRequest = (String, Vec<(String, String)>);
+
+    struct FakeTransport {
+        response: Result<HttpResponse, crate::error::IntakeError>,
+        requests: RefCell<Vec<RecordedRequest>>,
+    }
+
+    impl FakeTransport {
+        fn new(response: Result<HttpResponse, crate::error::IntakeError>) -> Self {
+            Self {
+                response,
+                requests: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl HttpTransport for FakeTransport {
+        fn get(
+            &self,
+            url: &str,
+            headers: &[(String, String)],
+        ) -> Result<HttpResponse, crate::error::IntakeError> {
+            self.requests
+                .borrow_mut()
+                .push((url.to_string(), headers.to_vec()));
+            match &self.response {
+                Ok(resp) => Ok(resp.clone()),
+                Err(crate::error::IntakeError::Transport { message }) => {
+                    Err(crate::error::IntakeError::Transport {
+                        message: message.clone(),
+                    })
+                }
+                Err(_) => unreachable!("only Transport used in fake"),
+            }
+        }
+    }
+
+    fn http_response(status: u16, headers: &[(&str, &str)], body: &str) -> HttpResponse {
+        let mut map = BTreeMap::new();
+        for (k, v) in headers {
+            map.insert(k.to_ascii_lowercase(), (*v).to_string());
+        }
+        HttpResponse {
+            status,
+            headers: map,
+            body: body.to_string(),
+        }
+    }
+
+    #[test]
+    fn online_check_sends_auth_to_configured_origin_and_reports_remaining() {
+        let transport = FakeTransport::new(Ok(http_response(
+            200,
+            &[],
+            r#"{"resources":{"core":{"limit":5000,"remaining":4992,"reset":1700000000}}}"#,
+        )));
+        let check = check_online_rate_limit(
+            "https://github.example.com/api/v3/",
+            Some("secret-token-value"),
+            &transport,
+        );
+        assert_eq!(check.status, CheckStatus::Ok);
+        assert!(check.detail.contains("4992/5000"), "{}", check.detail);
+        assert!(check.detail.contains("1700000000"), "{}", check.detail);
+        assert!(
+            !check.detail.contains("secret-token-value"),
+            "token must never appear in check detail"
+        );
+
+        let recorded = transport.requests.borrow();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(
+            recorded[0].0,
+            "https://github.example.com/api/v3/rate_limit"
+        );
+        assert!(recorded[0]
+            .1
+            .iter()
+            .any(|(k, v)| k == "Authorization" && v == "Bearer secret-token-value"));
+    }
+
+    #[test]
+    fn online_check_warns_when_exhausted_and_fails_on_rate_limit_or_auth_errors() {
+        let exhausted = FakeTransport::new(Ok(http_response(
+            200,
+            &[],
+            r#"{"resources":{"core":{"limit":60,"remaining":0,"reset":1700000123}}}"#,
+        )));
+        let check = check_online_rate_limit("https://api.github.com", None, &exhausted);
+        assert_eq!(check.status, CheckStatus::Warn);
+        assert!(check.detail.contains("0/60"), "{}", check.detail);
+        assert!(
+            !exhausted.requests.borrow()[0]
+                .1
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("authorization")),
+            "no Authorization header when token is absent"
+        );
+
+        let rate_limited = FakeTransport::new(Ok(http_response(
+            429,
+            &[("retry-after", "120")],
+            r#"{"message":"secondary rate limit"}"#,
+        )));
+        let check = check_online_rate_limit("https://api.github.com", None, &rate_limited);
+        assert_eq!(check.status, CheckStatus::Fail);
+        assert!(check.detail.contains("rate limit"), "{}", check.detail);
+        assert!(check.detail.contains("120s"), "{}", check.detail);
+
+        let unauthorized = FakeTransport::new(Ok(http_response(
+            401,
+            &[],
+            r#"{"message":"Bad credentials"}"#,
+        )));
+        let check = check_online_rate_limit("https://api.github.com", Some("bad"), &unauthorized);
+        assert_eq!(check.status, CheckStatus::Fail);
+        assert!(check.detail.contains("401"), "{}", check.detail);
+
+        let bad_json = FakeTransport::new(Ok(http_response(200, &[], "not-json")));
+        let check = check_online_rate_limit("https://api.github.com", None, &bad_json);
+        assert_eq!(check.status, CheckStatus::Fail);
+        assert!(check.detail.contains("parse JSON"), "{}", check.detail);
+
+        let net_err = FakeTransport::new(Err(crate::error::IntakeError::Transport {
+            message: "connection refused".to_string(),
+        }));
+        let check = check_online_rate_limit("https://api.github.com", None, &net_err);
+        assert_eq!(check.status, CheckStatus::Fail);
+        assert!(
+            check.detail.contains("connection refused"),
+            "{}",
+            check.detail
+        );
+    }
+
+    #[test]
+    fn online_check_rejects_non_https_api_base_without_calling_transport() {
+        let transport = FakeTransport::new(Ok(http_response(200, &[], "{}")));
+        let check = check_online_rate_limit("http://api.github.com", Some("secret"), &transport);
+        assert_eq!(check.status, CheckStatus::Fail);
+        assert!(check.detail.contains("https://"), "{}", check.detail);
+        assert!(transport.requests.borrow().is_empty());
+    }
+}

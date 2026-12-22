@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Operator subcommands (`src/ops.rs`): `doctor` (offline config, report formats, state directory writability, `state.json` compatibility, `log.jsonl` parseability, secret-safe credential presence, optional `--online` read-only `GET <api_base>/rate_limit`, and `--json`), `explain <NUMBER>` (stored decision, category/confidence, evidence citations, duplicates, review reasons, short hashes, and `--json`), and `completions <SHELL>` (`bash`, `zsh`, `fish`, `powershell`, `elvish` via `clap_complete`).
 - Optional CSV (`report.csv`) and self-contained single-file HTML dashboard (`report.html`) morning report formats selectable via `[report].formats` in config and `--format` on `triage` (comma-separated or repeated; precedence CLI > config > default `["markdown", "json"]`, keeping default output unchanged).
 - CSV formula-injection neutralization (`'` prefix for text cells starting with `=`, `+`, `-`, or `@` after optional leading whitespace), plain UTF-8 without BOM, and `\n` line endings.
 - Deterministic HTML dashboard with inline CSS/JS (dark/light responsive styling, no external assets, no wall-clock timestamps), summary cards, filter tabs, HTML escaping of all dynamic text, and `http://`/`https://`-only links.

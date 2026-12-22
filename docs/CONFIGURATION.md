@@ -8,6 +8,10 @@ See [`../night-shift.example.toml`](../night-shift.example.toml) for a commented
 
 ## Precedence and discovery
 
+`night-shift doctor` uses the same config discovery and validation rules as `triage`,
+reporting either the loaded file path or `"built-in defaults"`, and checking existing
+`state.json` compatibility against the loaded configuration's `pipeline_version`.
+
 Precedence from highest to lowest:
 
 1. **CLI flags** (for example `--fixture`, `--repo`, `--state-dir`, `--out`, `--format`, `--max-issues`, `--since`, `--watch`)

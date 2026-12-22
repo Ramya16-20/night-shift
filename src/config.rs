@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -181,11 +181,19 @@ impl Config {
     /// - If `explicit` is `None`, loads `night-shift.toml` when present in the
     ///   current directory; otherwise returns [`Config::default`].
     pub fn load(explicit: Option<&Path>) -> Result<Self, ConfigError> {
+        Self::load_with_source(explicit).map(|(config, _)| config)
+    }
+
+    /// Load configuration and return the path loaded, or `None` when built-in defaults were used.
+    pub fn load_with_source(
+        explicit: Option<&Path>,
+    ) -> Result<(Self, Option<PathBuf>), ConfigError> {
         let candidate = match explicit {
             Some(path) => path.to_path_buf(),
             None => Path::new(DEFAULT_CONFIG_FILE).to_path_buf(),
         };
-        Self::load_path(&candidate, explicit.is_some())
+        let (config, loaded) = Self::load_path(&candidate, explicit.is_some())?;
+        Ok((config, loaded.then_some(candidate)))
     }
 
     /// Load configuration relative to `base` without mutating process cwd.
@@ -200,14 +208,14 @@ impl Config {
             Some(path) => base.join(path),
             None => base.join(DEFAULT_CONFIG_FILE),
         };
-        Self::load_path(&candidate, explicit.is_some())
+        Self::load_path(&candidate, explicit.is_some()).map(|(config, _)| config)
     }
 
-    fn load_path(path: &Path, required: bool) -> Result<Self, ConfigError> {
+    fn load_path(path: &Path, required: bool) -> Result<(Self, bool), ConfigError> {
         let raw = match fs::read_to_string(path) {
             Ok(contents) => contents,
             Err(err) if !required && err.kind() == io::ErrorKind::NotFound => {
-                return Ok(Self::default());
+                return Ok((Self::default(), false));
             }
             Err(source) => {
                 return Err(ConfigError::Io {
@@ -223,7 +231,7 @@ impl Config {
         })?;
 
         config.validate_with_path(Some(path))?;
-        Ok(config)
+        Ok((config, true))
     }
 
     /// Validate all configuration fields and return a descriptive error on failure.

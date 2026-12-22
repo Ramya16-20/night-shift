@@ -27,6 +27,64 @@ pub struct Cli {
 pub enum Command {
     /// Fetch issues from a local fixture or read-only GitHub repository.
     Triage(TriageArgs),
+    /// Check configuration, state directory, credentials, and optional GitHub connectivity.
+    Doctor(DoctorArgs),
+    /// Explain the stored triage decision and evidence for a single issue number.
+    Explain(ExplainArgs),
+    /// Generate shell completion scripts to stdout.
+    Completions(CompletionsArgs),
+}
+
+/// Options for the `doctor` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct DoctorArgs {
+    /// Path to a TOML configuration file (auto-loads `night-shift.toml` if present).
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+
+    /// Directory for durable checkpoint state (`state.json` and `log.jsonl`).
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
+    pub state_dir: PathBuf,
+
+    /// Path to an offline JSON fixture file (validates state source compatibility).
+    #[arg(long, value_name = "PATH", conflicts_with = "repo")]
+    pub fixture: Option<PathBuf>,
+
+    /// GitHub repository in owner/name format (validates state source compatibility).
+    #[arg(long, value_name = "OWNER/NAME", conflicts_with = "fixture")]
+    pub repo: Option<String>,
+
+    /// Perform a read-only GET `<api_base>/rate_limit` connectivity check.
+    #[arg(long)]
+    pub online: bool,
+
+    /// Print results as a single JSON object.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Options for the `explain` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct ExplainArgs {
+    /// Issue number to look up in `state.json`.
+    #[arg(value_name = "NUMBER")]
+    pub number: u64,
+
+    /// Directory containing durable checkpoint state (`state.json`).
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
+    pub state_dir: PathBuf,
+
+    /// Print the stored record and decision as pretty-printed JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Options for the `completions` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct CompletionsArgs {
+    /// Target shell (`bash`, `zsh`, `fish`, `powershell`, or `elvish`).
+    #[arg(value_enum, value_name = "SHELL")]
+    pub shell: clap_complete::Shell,
 }
 
 /// Options for the `triage` subcommand.
