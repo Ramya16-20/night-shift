@@ -6,7 +6,9 @@ dry-run mode so a human reviews any suggested changes.
 
 ## Current status
 
-Issues 01–05 of [`PLAN.md`](PLAN.md) are implemented:
+Issues 01–05 of [`PLAN.md`](PLAN.md) are implemented, and the watch harness,
+expanded test suite, and interrupted-run demo for issue 06 are complete (a real
+six-hour wall-clock run log is still pending):
 
 - Rust CLI built with `clap` (`--help`, `--version`, and `triage`)
 - Issue, classification, evidence, and duplicate-suggestion data models (`snake_case` JSON) with verbatim evidence validation
@@ -19,12 +21,15 @@ Issues 01–05 of [`PLAN.md`](PLAN.md) are implemented:
 - Verification and routing (`src/verify.rs`) checking verbatim evidence, score bounds, policy thresholds, duplicate candidate validity, and closed-issue skipping
 - Deterministic morning report generation (`src/report.rs`) writing `report.md` and `report.json` to `--out` with no timestamps or random values
 - Native Rust durable checkpoints (`state.json`), append-only run log (`log.jsonl`), explicit pipeline stages (`src/pipeline.rs`), restart/resume without duplicate work, idempotent replay, and demo/test `--fail-after` fault injection
-- Unit and integration tests using a scripted fake HTTP transport (no network access in tests)
+- Watch mode for `triage` (`--watch`, `--interval`, `--duration`, `--cycles`) with cursor/ETag reuse, rate-limit backoff/retry (capped and bounded by remaining duration), cycle logging, and deterministic repeated-cycle reports
+- Unit and integration tests using a scripted fake HTTP transport and a fake clock/sleeper (no network access or real sleeping in unit tests)
+- Captured interrupted-run, resume, idempotent replay, and short watch-mode demo outputs in [`docs/DEMOS.md`](docs/DEMOS.md)
 
 An external Omega SDK adapter and Tirion build integration remain **pending**
 because no verified Omega SDK or Tirion specification is available in this
 environment (see [`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md)).
-SonarQube checks and issue 06's watch mode/demo artifacts come in later issues.
+A real six-hour wall-clock watch log (and live-repository credentials) and
+SonarQube checks remain **pending**.
 
 ## Classification and duplicate suggestions
 
@@ -139,6 +144,9 @@ Issue 05 persists durable native Rust checkpoints inside `--state-dir` (default
   - `checkpoint_saved` — emitted after each atomic snapshot save
   - `run_interrupted` — emitted when `--fail-after` triggers early exit
   - `run_completed` — emitted after final reports are written
+  - `cycle_started` — emitted at the start of each `--watch` cycle (includes `cycle`)
+  - `cycle_completed` — emitted after each completed `--watch` cycle (includes `cycle`, `issues_fetched`, `processed`, `reused`, `duplicates_recomputed`, `not_modified`)
+  - `rate_limited` — emitted in `--watch` mode when intake returns a rate-limit error (includes `cycle`, `status`, `requested_wait_ms`, `wait_ms`, `capped`, `message`)
 - **Interruption simulation (`--fail-after <N>`)**: demo/test-only fault
   injection flag. Stops cleanly with exit code **`75`** after classifying and
   checkpointing `N` new issues when additional issues remain to classify,
@@ -149,6 +157,54 @@ Issue 05 persists durable native Rust checkpoints inside `--state-dir` (default
 Exit codes: `0` on success (or `--help` / `--version`), `1` on runtime or state
 errors, `2` on CLI argument misuse, and `75` on simulated `--fail-after`
 interruption.
+
+## Watch mode and overnight harness
+
+`triage` supports continuous polling without changing one-shot behavior:
+
+- `--watch`: loop repeatedly until `--cycles`, `--duration`, or Ctrl+C.
+- `--interval <DURATION>`: delay between completed cycles (default: `60s`).
+- `--duration <DURATION>`: optional total run time (e.g. `6h`).
+- `--cycles <N>`: optional maximum number of completed cycles (`>= 1`).
+
+Duration values accept positive integers with units `ms`, `s`, `m`, `h`, or plain
+seconds (e.g. `100ms`, `5s`, `15m`, `6h`, `30`). Zero, negative, fractional,
+unknown-unit, and overflowing values are rejected with exit code `2`.
+
+On each cycle, watch mode reloads the persisted `cursor` (sent as `since`) and
+`etag` from `state.json`, merges returned issues into the known issue map
+(persisted per record in `state.json` so incremental queries and HTTP `304`
+responses never drop earlier issues from reports or duplicate checks), runs the
+checkpointed pipeline, regenerates `report.md` and `report.json`, and appends
+`cycle_started` / `cycle_completed` events to `log.jsonl`. Unchanged fixture
+cycles reuse every issue (`processed=0 reused=6`) and produce byte-identical
+reports.
+
+If GitHub intake returns a rate-limit error (`403`/`429`) during watch mode,
+Night Shift logs a `rate_limited` event, sleeps until reset (using
+`DEFAULT_RATE_LIMIT_FALLBACK_WAIT = 60s` when no wait header is provided, capped
+at `MAX_RATE_LIMIT_WAIT = 15m`, and bounded by remaining `--duration`), and
+retries honestly logging whether the wait was capped. One-shot mode continues to
+return the rate-limit error directly. Because `state.json` is written atomically
+and `log.jsonl` is flushed per append, interrupting with Ctrl+C leaves durable
+state intact (no external signal-handling crate is used).
+
+Six-hour overnight fixture command (log written to `.night-shift/log.jsonl`,
+state to `.night-shift/state.json`, reports to `.night-shift/out/`):
+
+```sh
+night-shift triage --fixture fixtures/issues.json --watch --interval 60s --duration 6h --state-dir .night-shift
+```
+
+For a real repository, replace `--fixture fixtures/issues.json` with
+`--repo owner/name` (with optional `GITHUB_TOKEN`). Note: a real six-hour
+wall-clock run and live-repository overnight log have **not** been executed in
+this environment yet.
+
+See [`docs/DEMOS.md`](docs/DEMOS.md) for captured PowerShell output from clean
+triage, `--fail-after 2` interruption (exit `75`), resume, idempotent rerun,
+byte-for-byte SHA-256 verification, report inspection, and a short 2-cycle watch
+smoke run.
 
 ## Quick start
 
@@ -200,6 +256,7 @@ and `html_url`. All data is fictional and safe to commit.
 ├── PLAN.md                  # Ordered implementation plan
 ├── Cargo.toml               # Rust package metadata and dependencies
 ├── docs/
+│   ├── DEMOS.md             # Captured interrupted-run, resume, and watch smoke demo outputs
 │   └── OMEGA_INTEGRATION.md # Status of native checkpoints vs pending Omega/Tirion specs
 ├── fixtures/
 │   └── issues.json          # Synthetic offline issue fixture
@@ -226,7 +283,8 @@ and `html_url`. All data is fictional and safe to commit.
     ├── fixtures.rs          # Fixture JSON and schema checks
     ├── intake.rs            # Validation and mocked GitHub intake tests
     ├── triage.rs            # Fixture classification, evidence, duplicate, and JSON tests
-    └── verify_report.rs     # Fixture verification, report structure, and determinism tests
+    ├── verify_report.rs     # Fixture verification, report structure, and determinism tests
+    └── watch.rs             # Watch-mode CLI cycles, restart cursor reuse, duration, and exit-2 tests
 ```
 
 ## Roadmap
@@ -236,5 +294,5 @@ and `html_url`. All data is fictional and safe to commit.
 - [x] 03. Produce structured classifications, confidence, evidence, and duplicate suggestions.
 - [x] 04. Verify results and generate a morning report; route uncertain cases to human review.
 - [x] 05. Native Rust checkpoints, restart/resume, and idempotent replay (external Omega adapter/Tirion build pending verified specs).
-- [ ] 06. Add tests, an interrupted-run demo, and a six-hour run log.
+- [ ] 06. Add tests, an interrupted-run demo, and a six-hour run log (tests, `docs/DEMOS.md`, and watch harness complete; actual 6-hour run log pending).
 - [ ] 07. Add SonarQube checks, documentation, and demo evidence.

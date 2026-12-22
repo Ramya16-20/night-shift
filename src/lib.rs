@@ -40,9 +40,11 @@ use crate::error::TriageError;
 use crate::intake::fixture::FixtureSource;
 use crate::intake::github::GitHubSource;
 use crate::intake::FetchRequest;
+use crate::intake::IssueSource;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
 use crate::pipeline::{
-    run_pipeline, stage_intake, PipelineConfig, PipelineOutcome, INTERRUPT_EXIT_CODE,
+    run_pipeline, run_watch, stage_intake, PipelineConfig, PipelineOutcome, WatchConfig,
+    WatchOutcome, INTERRUPT_EXIT_CODE,
 };
 use crate::state::{fixture_source_fingerprint, github_source_fingerprint};
 
@@ -202,29 +204,28 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
         max_issues: args.max_issues,
     };
 
-    let (source_label, source_fingerprint, fetch_result) = if let Some(repo) = &args.repo {
-        let token = std::env::var("GITHUB_TOKEN").ok();
-        let source = GitHubSource::new(repo, token)?;
-        let result = stage_intake(&source, &request)?;
-        let canonical_repo = source.repo();
-        (
-            format!("github {canonical_repo}"),
-            github_source_fingerprint(&canonical_repo),
-            result,
-        )
-    } else {
-        let path = args
-            .fixture
-            .clone()
-            .unwrap_or_else(|| DEFAULT_FIXTURE_PATH.into());
-        let source = FixtureSource::new(&path);
-        let result = stage_intake(&source, &request)?;
-        (
-            format!("fixture {}", path.display()),
-            fixture_source_fingerprint(&path),
-            result,
-        )
-    };
+    let (source_label, source_fingerprint, source): (String, String, Box<dyn IssueSource>) =
+        if let Some(repo) = &args.repo {
+            let token = std::env::var("GITHUB_TOKEN").ok();
+            let github = GitHubSource::new(repo, token)?;
+            let canonical_repo = github.repo();
+            (
+                format!("github {canonical_repo}"),
+                github_source_fingerprint(&canonical_repo),
+                Box::new(github),
+            )
+        } else {
+            let path = args
+                .fixture
+                .clone()
+                .unwrap_or_else(|| DEFAULT_FIXTURE_PATH.into());
+            let fixture = FixtureSource::new(&path);
+            (
+                format!("fixture {}", path.display()),
+                fixture_source_fingerprint(&path),
+                Box::new(fixture),
+            )
+        };
 
     let config = PipelineConfig {
         source_label: &source_label,
@@ -234,6 +235,59 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
         fail_after: args.fail_after,
     };
 
+    if args.watch {
+        let watch = WatchConfig::new(args.interval, args.duration, args.cycles);
+        return match run_watch(&config, source.as_ref(), &request, &watch, &RuleClassifier::new())?
+        {
+            WatchOutcome::Completed {
+                reason,
+                stats,
+                last_written,
+                ..
+            } => {
+                let mut summary = format!(
+                    "watch completed ({}) for {}\ncycles={} processed={} reused={} duplicates_recomputed={} rate_limit_retries={} elapsed_ms={}\nlast_issues_fetched={} suggested={} needs_review={} skipped={} duplicate_suggestions={}",
+                    reason.as_str(),
+                    source_label,
+                    stats.cycles_completed,
+                    stats.total_processed,
+                    stats.total_reused,
+                    stats.total_duplicates_recomputed,
+                    stats.rate_limit_retries,
+                    stats.elapsed.as_millis(),
+                    stats.last_issues_fetched,
+                    stats.last_suggested,
+                    stats.last_needs_review,
+                    stats.last_skipped,
+                    stats.last_duplicate_suggestions,
+                );
+                if let Some(written) = last_written {
+                    let _ = write!(
+                        summary,
+                        "\nreport markdown: {}\nreport json: {}",
+                        written.markdown_path.display(),
+                        written.json_path.display()
+                    );
+                }
+                Ok(TriageRun::Completed(summary))
+            }
+            WatchOutcome::Interrupted {
+                cycle,
+                stats,
+                watch_stats,
+                reason,
+            } => Ok(TriageRun::Interrupted(format!(
+                "{reason} (cycle={cycle} processed={} reused={} duplicates_recomputed={} completed_cycles={}; state saved in '{}')",
+                stats.processed,
+                stats.reused,
+                stats.duplicates_recomputed,
+                watch_stats.cycles_completed,
+                args.state_dir.display()
+            ))),
+        };
+    }
+
+    let fetch_result = stage_intake(source.as_ref(), &request)?;
     match run_pipeline(&config, &fetch_result, &RuleClassifier::new())? {
         PipelineOutcome::Completed {
             stats,

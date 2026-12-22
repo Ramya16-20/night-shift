@@ -156,6 +156,10 @@ pub struct IssueRecord {
     pub classification: Classification,
     pub duplicate_suggestions: Vec<DuplicateSuggestion>,
     pub verified: VerifiedOutcome,
+    /// Last-seen normalized issue payload, used to preserve full reports across
+    /// incremental cursor fetches and HTTP 304 responses in watch mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<Issue>,
 }
 
 /// Durable checkpoint snapshot persisted to `state.json`.
@@ -245,6 +249,29 @@ pub enum LogEvent {
         duplicates_recomputed: usize,
         total_issues: usize,
     },
+    CycleStarted {
+        timestamp: u64,
+        cycle: usize,
+        source: String,
+    },
+    CycleCompleted {
+        timestamp: u64,
+        cycle: usize,
+        issues_fetched: usize,
+        processed: usize,
+        reused: usize,
+        duplicates_recomputed: usize,
+        not_modified: bool,
+    },
+    RateLimited {
+        timestamp: u64,
+        cycle: usize,
+        status: u16,
+        requested_wait_ms: Option<u64>,
+        wait_ms: u64,
+        capped: bool,
+        message: String,
+    },
 }
 
 impl LogEvent {
@@ -303,6 +330,52 @@ impl LogEvent {
         }
     }
 
+    pub fn cycle_started(cycle: usize, source: impl Into<String>) -> Self {
+        Self::CycleStarted {
+            timestamp: current_timestamp_secs(),
+            cycle,
+            source: source.into(),
+        }
+    }
+
+    pub fn cycle_completed(
+        cycle: usize,
+        issues_fetched: usize,
+        processed: usize,
+        reused: usize,
+        duplicates_recomputed: usize,
+        not_modified: bool,
+    ) -> Self {
+        Self::CycleCompleted {
+            timestamp: current_timestamp_secs(),
+            cycle,
+            issues_fetched,
+            processed,
+            reused,
+            duplicates_recomputed,
+            not_modified,
+        }
+    }
+
+    pub fn rate_limited(
+        cycle: usize,
+        status: u16,
+        requested_wait_ms: Option<u64>,
+        wait_ms: u64,
+        capped: bool,
+        message: impl Into<String>,
+    ) -> Self {
+        Self::RateLimited {
+            timestamp: current_timestamp_secs(),
+            cycle,
+            status,
+            requested_wait_ms,
+            wait_ms,
+            capped,
+            message: message.into(),
+        }
+    }
+
     /// Return the snake_case event name.
     pub fn name(&self) -> &'static str {
         match self {
@@ -312,6 +385,9 @@ impl LogEvent {
             Self::CheckpointSaved { .. } => "checkpoint_saved",
             Self::RunInterrupted { .. } => "run_interrupted",
             Self::RunCompleted { .. } => "run_completed",
+            Self::CycleStarted { .. } => "cycle_started",
+            Self::CycleCompleted { .. } => "cycle_completed",
+            Self::RateLimited { .. } => "rate_limited",
         }
     }
 }
@@ -519,6 +595,7 @@ mod tests {
                 reasons: Vec::new(),
                 duplicates: Vec::new(),
             },
+            issue: Some(issue.clone()),
         }
     }
 
@@ -635,5 +712,78 @@ mod tests {
                 "run_completed"
             ]
         );
+    }
+
+    #[test]
+    fn watch_and_rate_limit_log_events_roundtrip() {
+        let temp = TempDir::new("watch-log");
+        let store = StateStore::new(&temp.path);
+
+        store
+            .append_log(&LogEvent::cycle_started(1, "fixture:a.json"))
+            .expect("cycle_started");
+        store
+            .append_log(&LogEvent::rate_limited(
+                1,
+                429,
+                Some(30_000),
+                30_000,
+                false,
+                "secondary rate limit",
+            ))
+            .expect("rate_limited");
+        store
+            .append_log(&LogEvent::cycle_completed(1, 6, 6, 0, 0, false))
+            .expect("cycle_completed");
+
+        let events = store.read_log().expect("read log");
+        let names: Vec<&str> = events.iter().map(LogEvent::name).collect();
+        assert_eq!(
+            names,
+            vec!["cycle_started", "rate_limited", "cycle_completed"]
+        );
+        assert!(matches!(
+            &events[1],
+            LogEvent::RateLimited {
+                cycle: 1,
+                status: 429,
+                requested_wait_ms: Some(30_000),
+                wait_ms: 30_000,
+                capped: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn legacy_issue_record_without_issue_field_deserializes() {
+        let raw = r#"{
+            "schema_version": 1,
+            "pipeline_version": "rules-v1/dup-weighted-jaccard-v1",
+            "source": "fixture:a.json",
+            "cursor": null,
+            "etag": null,
+            "issues": {
+                "1": {
+                    "number": 1,
+                    "content_hash": "abc",
+                    "basis_hash": "def",
+                    "classification": {
+                        "issue_number": 1,
+                        "category": "bug",
+                        "confidence": 0.8,
+                        "evidence": []
+                    },
+                    "duplicate_suggestions": [],
+                    "verified": {
+                        "status": "suggested",
+                        "reasons": [],
+                        "duplicates": []
+                    }
+                }
+            }
+        }"#;
+        let parsed: StateSnapshot = serde_json::from_str(raw).expect("deserializes legacy state");
+        assert!(parsed.issues[&1].issue.is_none());
     }
 }
