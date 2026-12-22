@@ -5,7 +5,7 @@ Triage new GitHub issues overnight: classify them, suggest possible duplicates, 
 
 ## Design
 Rust core: issue intake, normalization, result validation, and reporting. Omega agents: classify, verify and report with checkpoints and a log.
-Verify Omega SDK support; use a minimal supported adapter to call Rust if necessary. Build with Tirion as the event specifies.
+Use only Rust for implementation. Verify a supported Rust-only Omega integration; build with Tirion as the event specifies.
 
 ## Ordered issues
 01. Scaffold the Rust CLI, fixtures, and README.

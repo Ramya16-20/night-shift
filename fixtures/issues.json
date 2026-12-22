@@ -1,0 +1,74 @@
+[
+  {
+    "number": 101,
+    "title": "Crash when saving a filtered report",
+    "body": "Steps to reproduce:\n1. Open Reports.\n2. Apply the 'Overdue' filter.\n3. Press Save.\n\nThe app exits with an index out of bounds panic.",
+    "state": "open",
+    "author": "mira-fixture",
+    "labels": ["bug", "reports"],
+    "created_at": "2026-01-15T02:14:00Z",
+    "updated_at": "2026-01-15T02:40:00Z",
+    "comments": 2,
+    "html_url": "https://github.com/example/night-shift/issues/101"
+  },
+  {
+    "number": 102,
+    "title": "App crashes saving report with Overdue filter",
+    "body": "When I filter reports to Overdue and click Save, the application crashes with an index out of bounds error. Same steps as reported before.",
+    "state": "open",
+    "author": "dev-fixture",
+    "labels": ["bug"],
+    "created_at": "2026-01-15T03:05:00Z",
+    "updated_at": "2026-01-15T03:05:00Z",
+    "comments": 0,
+    "html_url": "https://github.com/example/night-shift/issues/102"
+  },
+  {
+    "number": 103,
+    "title": "Add CSV export for the morning report",
+    "body": "It would help to export the morning triage report as CSV so we can attach it to our stand-up notes.",
+    "state": "open",
+    "author": "sam-fixture",
+    "labels": ["enhancement", "reporting"],
+    "created_at": "2026-01-15T04:22:00Z",
+    "updated_at": "2026-01-15T04:22:00Z",
+    "comments": 1,
+    "html_url": "https://github.com/example/night-shift/issues/103"
+  },
+  {
+    "number": 104,
+    "title": "README quickstart has the wrong binary name",
+    "body": "The quickstart tells users to run `night-shift-triage`, but the crate builds a binary named `night-shift`.",
+    "state": "open",
+    "author": "docs-fixture",
+    "labels": ["documentation"],
+    "created_at": "2026-01-15T05:10:00Z",
+    "updated_at": "2026-01-15T05:30:00Z",
+    "comments": 0,
+    "html_url": "https://github.com/example/night-shift/issues/104"
+  },
+  {
+    "number": 105,
+    "title": "It broke again",
+    "body": "Something is not working after the update. Please fix it.",
+    "state": "open",
+    "author": "vague-fixture",
+    "labels": [],
+    "created_at": "2026-01-15T05:45:00Z",
+    "updated_at": "2026-01-15T05:45:00Z",
+    "comments": 0,
+    "html_url": "https://github.com/example/night-shift/issues/105"
+  },
+  {
+    "number": 106,
+    "title": "Triage run takes several minutes on large repositories",
+    "body": "With roughly 5,000 open issues, a dry-run triage pass takes over four minutes on my laptop. Most of the time appears to be spent normalizing issue bodies.",
+    "state": "closed",
+    "author": "perf-fixture",
+    "labels": ["performance"],
+    "created_at": "2026-01-14T22:00:00Z",
+    "updated_at": "2026-01-15T06:00:00Z",
+    "comments": 3,
+    "html_url": "https://github.com/example/night-shift/issues/106"
+  }
+]
