@@ -2,28 +2,126 @@
 //!
 //! Issue 02 provides read-only issue intake from offline JSON fixtures and the
 //! GitHub REST API (with pagination, conditional requests, and rate-limit
-//! reporting). Classification, duplicate detection, reporting, and checkpoint
-//! resume are planned for later issues.
+//! reporting). Issue 03 adds deterministic text normalization, rule-based
+//! classification with confidence and verbatim evidence, and duplicate
+//! suggestion detection. Verification, morning reports, human-review routing,
+//! and checkpoint resume are planned for later issues.
 
+pub mod classify;
 pub mod cli;
+pub mod duplicates;
 pub mod error;
 pub mod intake;
 pub mod model;
+pub mod normalize;
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
+use serde::{Deserialize, Serialize};
 
+use crate::classify::{Classifier, RuleClassifier};
 use crate::cli::{Cli, Command, TriageArgs, DEFAULT_FIXTURE_PATH};
+use crate::duplicates::suggest_duplicates;
 use crate::error::IntakeError;
 use crate::intake::fixture::FixtureSource;
 use crate::intake::github::GitHubSource;
 use crate::intake::{FetchRequest, IssueSource};
+use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
 
 /// Binary name used in CLI output.
 pub const BIN_NAME: &str = "night-shift";
+
+/// Structured triage analysis produced for a single issue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueAnalysis {
+    pub classification: Classification,
+    pub duplicates: Vec<DuplicateSuggestion>,
+}
+
+/// Classify issues and compute duplicate suggestions deterministically.
+///
+/// Results are sorted by ascending `issue.number` regardless of input order.
+pub fn analyze_issues(issues: &[Issue], classifier: &impl Classifier) -> Vec<IssueAnalysis> {
+    let mut ordered: Vec<&Issue> = issues.iter().collect();
+    ordered.sort_by_key(|issue| issue.number);
+
+    let all_duplicates = suggest_duplicates(issues);
+    let mut by_issue: BTreeMap<u64, Vec<DuplicateSuggestion>> = BTreeMap::new();
+    for suggestion in all_duplicates {
+        by_issue
+            .entry(suggestion.issue_number)
+            .or_default()
+            .push(suggestion);
+    }
+
+    ordered
+        .into_iter()
+        .map(|issue| IssueAnalysis {
+            classification: classifier.classify(issue),
+            duplicates: by_issue.remove(&issue.number).unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// Format deterministic per-issue triage lines and a final summary line.
+pub fn format_analysis_report(fetched_line: &str, analyses: &[IssueAnalysis]) -> String {
+    let mut out = String::from(fetched_line);
+    let mut bug = 0usize;
+    let mut enhancement = 0usize;
+    let mut documentation = 0usize;
+    let mut performance = 0usize;
+    let mut unknown = 0usize;
+    let mut duplicate_count = 0usize;
+
+    for analysis in analyses {
+        let c = &analysis.classification;
+        match c.category {
+            Category::Bug => bug += 1,
+            Category::Enhancement => enhancement += 1,
+            Category::Documentation => documentation += 1,
+            Category::Performance => performance += 1,
+            Category::Unknown => unknown += 1,
+        }
+        duplicate_count += analysis.duplicates.len();
+
+        let _ = write!(
+            out,
+            "\n#{} {} confidence={:.2} evidence={}",
+            c.issue_number,
+            c.category,
+            c.confidence,
+            c.evidence.len()
+        );
+        if let Some(top) = analysis.duplicates.first() {
+            let _ = write!(
+                out,
+                " duplicate_of=#{} similarity={:.2}",
+                top.candidate_number, top.similarity
+            );
+        } else {
+            out.push_str(" duplicate_of=none");
+        }
+    }
+
+    let _ = write!(
+        out,
+        "\nclassified {} issue(s): bug={} enhancement={} documentation={} performance={} unknown={}; duplicate suggestions={}",
+        analyses.len(),
+        bug,
+        enhancement,
+        documentation,
+        performance,
+        unknown,
+        duplicate_count
+    );
+
+    out
+}
 
 /// Run the CLI using the provided argument iterator (including argv[0]).
 pub fn run<I, S>(args: I) -> ExitCode
@@ -82,15 +180,18 @@ fn execute_triage(args: &TriageArgs) -> Result<String, IntakeError> {
         max_issues: args.max_issues,
     };
 
-    if let Some(repo) = &args.repo {
+    let (fetched_line, issues) = if let Some(repo) = &args.repo {
         let token = std::env::var("GITHUB_TOKEN").ok();
         let source = GitHubSource::new(repo, token)?;
         let result = source.fetch(&request)?;
-        Ok(format!(
-            "fetched {} issue(s) from github {}",
-            result.issues.len(),
-            source.repo()
-        ))
+        (
+            format!(
+                "fetched {} issue(s) from github {}",
+                result.issues.len(),
+                source.repo()
+            ),
+            result.issues,
+        )
     } else {
         let path = args
             .fixture
@@ -98,10 +199,16 @@ fn execute_triage(args: &TriageArgs) -> Result<String, IntakeError> {
             .unwrap_or_else(|| DEFAULT_FIXTURE_PATH.into());
         let source = FixtureSource::new(&path);
         let result = source.fetch(&request)?;
-        Ok(format!(
-            "fetched {} issue(s) from fixture {}",
-            result.issues.len(),
-            path.display()
-        ))
-    }
+        (
+            format!(
+                "fetched {} issue(s) from fixture {}",
+                result.issues.len(),
+                path.display()
+            ),
+            result.issues,
+        )
+    };
+
+    let analyses = analyze_issues(&issues, &RuleClassifier::new());
+    Ok(format_analysis_report(&fetched_line, &analyses))
 }
