@@ -154,3 +154,73 @@ impl From<ValidationError> for IntakeError {
         Self::Validation(value)
     }
 }
+
+/// Error returned while rendering or writing triage reports.
+#[derive(Debug)]
+pub enum ReportError {
+    /// Failed to create the output directory or write a report file.
+    Io { path: PathBuf, source: io::Error },
+    /// Failed to serialize the JSON report.
+    Json { source: serde_json::Error },
+}
+
+impl fmt::Display for ReportError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, source } => {
+                write!(formatter, "failed to write '{}': {source}", path.display())
+            }
+            Self::Json { source } => {
+                write!(formatter, "failed to serialize JSON report: {source}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ReportError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::Json { source } => Some(source),
+        }
+    }
+}
+
+/// Top-level error returned by the `triage` command.
+#[derive(Debug)]
+pub enum TriageError {
+    /// Error during issue intake or validation.
+    Intake(IntakeError),
+    /// Error while rendering or writing reports.
+    Report(ReportError),
+}
+
+impl fmt::Display for TriageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Intake(err) => fmt::Display::fmt(err, formatter),
+            Self::Report(err) => fmt::Display::fmt(err, formatter),
+        }
+    }
+}
+
+impl std::error::Error for TriageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Intake(err) => Some(err),
+            Self::Report(err) => Some(err),
+        }
+    }
+}
+
+impl From<IntakeError> for TriageError {
+    fn from(value: IntakeError) -> Self {
+        Self::Intake(value)
+    }
+}
+
+impl From<ReportError> for TriageError {
+    fn from(value: ReportError) -> Self {
+        Self::Report(value)
+    }
+}

@@ -1,6 +1,27 @@
+use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use night_shift::report::{MorningReport, JSON_REPORT_FILE, MARKDOWN_REPORT_FILE};
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        Self {
+            path: unique_temp_dir(label),
+        }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
 
 fn run_cli(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_night-shift"))
@@ -94,12 +115,12 @@ fn unknown_argument_exits_with_code_two() {
 }
 
 #[test]
-fn triage_fixture_fetches_all_six_issues_without_network() {
+fn triage_fixture_fetches_verifies_and_writes_reports_without_network() {
     let fixture = fixture_path();
     let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
-    let temp = unique_temp_dir("fixture");
-    let state_dir = temp.join("state");
-    let out_dir = temp.join("out");
+    let temp = TempDir::new("fixture");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
     let state_str = state_dir.to_str().expect("state path is UTF-8");
     let out_str = out_dir.to_str().expect("out path is UTF-8");
 
@@ -119,55 +140,68 @@ fn triage_fixture_fetches_all_six_issues_without_network() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let md_path = out_dir.join(MARKDOWN_REPORT_FILE);
+    let json_path = out_dir.join(JSON_REPORT_FILE);
+    assert!(
+        md_path.is_file(),
+        "expected report.md at {}",
+        md_path.display()
+    );
+    assert!(
+        json_path.is_file(),
+        "expected report.json at {}",
+        json_path.display()
+    );
+    assert!(!state_dir.exists(), "triage should not write state yet");
+
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
         lines.len(),
-        8,
-        "expected fetched line + 6 issue lines + summary line, got:\n{stdout}"
+        4,
+        "expected fetched line + summary + 2 report path lines, got:\n{stdout}"
     );
     assert_eq!(
         lines[0],
         format!("fetched 6 issue(s) from fixture {fixture_str}")
     );
-    assert!(
-        lines[1].starts_with("#101 bug confidence=") && lines[1].ends_with("duplicate_of=none")
+    assert_eq!(
+        lines[1],
+        "suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1"
     );
     assert!(
-        lines[2].starts_with("#102 bug confidence=")
-            && lines[2].contains("duplicate_of=#101 similarity="),
-        "unexpected #102 line: {}",
+        lines[2].contains(md_path.to_str().expect("md path UTF-8")),
+        "stdout missing report.md path: {}",
         lines[2]
     );
     assert!(
-        lines[3].starts_with("#103 enhancement confidence=")
-            && lines[3].ends_with("duplicate_of=none")
+        lines[3].contains(json_path.to_str().expect("json path UTF-8")),
+        "stdout missing report.json path: {}",
+        lines[3]
     );
-    assert!(
-        lines[4].starts_with("#104 documentation confidence=")
-            && lines[4].ends_with("duplicate_of=none")
-    );
-    assert!(
-        lines[5].starts_with("#105 unknown confidence=") && lines[5].ends_with("duplicate_of=none")
-    );
-    assert!(
-        lines[6].starts_with("#106 performance confidence=")
-            && lines[6].ends_with("duplicate_of=none")
-    );
-    assert_eq!(
-        lines[7],
-        "classified 6 issue(s): bug=2 enhancement=1 documentation=1 performance=1 unknown=1; duplicate suggestions=1"
-    );
+
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert!(stderr.contains("dry-run performs no GitHub writes"));
-    assert!(!temp.exists(), "triage should not write state/out yet");
+
+    let json_raw = fs::read_to_string(&json_path).expect("read report.json");
+    let report: MorningReport = serde_json::from_str(&json_raw).expect("valid report.json");
+    assert_eq!(report.summary.issues_fetched, 6);
+    assert_eq!(report.summary.suggested, 4);
+    assert_eq!(report.summary.needs_review, 1);
+    assert_eq!(report.summary.skipped, 1);
+    assert_eq!(report.summary.duplicate_suggestions, 1);
+
+    let md_raw = fs::read_to_string(&md_path).expect("read report.md");
+    assert!(md_raw.contains("Dry-run: no GitHub changes were made"));
 }
 
 #[test]
 fn triage_defaults_to_bundled_fixture() {
+    let temp = TempDir::new("default-fixture");
+    let out_str = temp.path.to_str().expect("temp path is UTF-8");
     let output = Command::new(env!("CARGO_BIN_EXE_night-shift"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["triage"])
+        .args(["triage", "--out", out_str])
         .output()
         .expect("night-shift binary runs");
 
@@ -183,9 +217,11 @@ fn triage_defaults_to_bundled_fixture() {
         "fetched 6 issue(s) from fixture fixtures/issues.json"
     );
     assert_eq!(
-        lines.last().copied(),
-        Some("classified 6 issue(s): bug=2 enhancement=1 documentation=1 performance=1 unknown=1; duplicate suggestions=1")
+        lines[1],
+        "suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1"
     );
+    assert!(temp.path.join(MARKDOWN_REPORT_FILE).is_file());
+    assert!(temp.path.join(JSON_REPORT_FILE).is_file());
 }
 
 #[test]
@@ -207,8 +243,18 @@ fn triage_fixture_and_repo_are_mutually_exclusive() {
 fn triage_max_issues_limits_fetched_count() {
     let fixture = fixture_path();
     let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+    let temp = TempDir::new("max-issues");
+    let out_str = temp.path.to_str().expect("temp path is UTF-8");
 
-    let output = run_cli(&["triage", "--fixture", fixture_str, "--max-issues", "2"]);
+    let output = run_cli(&[
+        "triage",
+        "--fixture",
+        fixture_str,
+        "--max-issues",
+        "2",
+        "--out",
+        out_str,
+    ]);
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
@@ -217,11 +263,9 @@ fn triage_max_issues_limits_fetched_count() {
         lines[0],
         format!("fetched 2 issue(s) from fixture {fixture_str}")
     );
-    assert!(lines[1].starts_with("#101 bug "));
-    assert!(lines[2].starts_with("#102 bug ") && lines[2].contains("duplicate_of=#101"));
     assert_eq!(
-        lines[3],
-        "classified 2 issue(s): bug=2 enhancement=0 documentation=0 performance=0 unknown=0; duplicate suggestions=1"
+        lines[1],
+        "suggested=2 needs_review=0 skipped=0 duplicate_suggestions=1"
     );
 }
 
@@ -229,6 +273,8 @@ fn triage_max_issues_limits_fetched_count() {
 fn triage_since_filters_fixture_issues() {
     let fixture = fixture_path();
     let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+    let temp = TempDir::new("since");
+    let out_str = temp.path.to_str().expect("temp path is UTF-8");
 
     let output = run_cli(&[
         "triage",
@@ -236,6 +282,8 @@ fn triage_since_filters_fixture_issues() {
         fixture_str,
         "--since",
         "2026-01-15T05:30:00Z",
+        "--out",
+        out_str,
     ]);
 
     assert!(output.status.success());
@@ -245,12 +293,9 @@ fn triage_since_filters_fixture_issues() {
         lines[0],
         format!("fetched 3 issue(s) from fixture {fixture_str}")
     );
-    assert!(lines[1].starts_with("#104 documentation "));
-    assert!(lines[2].starts_with("#105 unknown "));
-    assert!(lines[3].starts_with("#106 performance "));
     assert_eq!(
-        lines[4],
-        "classified 3 issue(s): bug=0 enhancement=0 documentation=1 performance=1 unknown=1; duplicate suggestions=0"
+        lines[1],
+        "suggested=1 needs_review=1 skipped=1 duplicate_suggestions=0"
     );
 }
 
