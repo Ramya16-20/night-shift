@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional CSV (`report.csv`) and self-contained single-file HTML dashboard (`report.html`) morning report formats selectable via `[report].formats` in config and `--format` on `triage` (comma-separated or repeated; precedence CLI > config > default `["markdown", "json"]`, keeping default output unchanged).
+- CSV formula-injection neutralization (`'` prefix for text cells starting with `=`, `+`, `-`, or `@` after optional leading whitespace), plain UTF-8 without BOM, and `\n` line endings.
+- Deterministic HTML dashboard with inline CSS/JS (dark/light responsive styling, no external assets, no wall-clock timestamps), summary cards, filter tabs, HTML escaping of all dynamic text, and `http://`/`https://`-only links.
 - Validated TOML configuration file support (`night-shift.toml` auto-discovery in the current directory and `--config <PATH>` flag) with CLI > config > defaults precedence (`src/config.rs`, `night-shift.example.toml`, `docs/CONFIGURATION.md`).
 - Configurable classifier confidence threshold and additive per-category extra labels and keywords/phrases (trimmed, case-insensitive labels; stemmed single-word keywords and multi-word phrases; verbatim evidence preserved).
 - Configurable duplicate similarity threshold and `max_suggestions` cap threaded through duplicate detection and `VerificationPolicy` / `PipelinePolicy`.

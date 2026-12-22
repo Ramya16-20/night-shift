@@ -10,7 +10,7 @@ See [`../night-shift.example.toml`](../night-shift.example.toml) for a commented
 
 Precedence from highest to lowest:
 
-1. **CLI flags** (for example `--fixture`, `--repo`, `--state-dir`, `--out`, `--max-issues`, `--since`, `--watch`)
+1. **CLI flags** (for example `--fixture`, `--repo`, `--state-dir`, `--out`, `--format`, `--max-issues`, `--since`, `--watch`)
 2. **Configuration file**
    - When `--config <PATH>` is passed, that file **must** exist, parse, and pass validation (exit code `1` otherwise).
    - When `--config` is omitted, Night Shift auto-loads `night-shift.toml` from the current working directory if present.
@@ -58,6 +58,28 @@ Matching behavior:
 | `api_base` | string | `"https://api.github.com"` | HTTPS GitHub REST API base URL (no whitespace, control chars, backslashes, userinfo, query, or fragment). |
 | `token_env` | string | `"GITHUB_TOKEN"` | Name of the environment variable read for the optional API token. |
 
+### `[report]`
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `formats` | array of strings | `["markdown", "json"]` | Allowed values: `markdown`, `json`, `csv`, `html`. Case-insensitive and deduplicated; empty or unknown values fail with exit code `1`. |
+
+CLI override: pass `--format <FORMAT>` on `triage` using a comma-separated list
+(`--format csv,html`) and/or repeated flags (`--format csv --format html`). Precedence is
+`--format` > `[report].formats` > default `["markdown", "json"]`. Invalid `--format`
+values exit with code `1` and list the allowed format names.
+
+Notes on report outputs:
+
+- Only selected formats are written and printed as `report <format>: <path>` summary lines;
+  stale files from earlier runs in the same `--out` directory are not deleted or claimed.
+- Report format selection does not affect `state.json` `pipeline_version`.
+- `report.csv` uses plain UTF-8 without a BOM and `\n` line endings. Any text cell starting
+  with `=`, `+`, `-`, or `@` (after optional leading whitespace/tab) is prefixed with `'`
+  to guard against spreadsheet formula injection.
+- `report.html` is a single self-contained file with inline CSS/JS (no external assets),
+  HTML-escaped dynamic text, `http://`/`https://`-only links, and no wall-clock timestamps.
+
 ## Validation rules
 
 - `classifier.min_confidence` and `duplicates.threshold` must be finite and within `0.0..=1.0`.
@@ -66,6 +88,8 @@ Matching behavior:
 - `github.api_base` must be a valid `https://` URL with a non-empty host, no userinfo (`@`),
   no whitespace/control/backslash characters, and no `?` query or `#` fragment.
 - `github.token_env` must be non-empty and match `[A-Za-z_][A-Za-z0-9_]*`.
+- `report.formats` must be non-empty and contain only `markdown`, `json`, `csv`, or `html`
+  (matched case-insensitively and deduplicated).
 
 ## GitHub Enterprise and token environment variables
 

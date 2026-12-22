@@ -12,7 +12,9 @@ use night_shift::model::Category;
 use night_shift::pipeline::{
     run_pipeline_with_policy, PipelineConfig, PipelineOutcome, PipelinePolicy,
 };
-use night_shift::report::{MorningReport, JSON_REPORT_FILE, MARKDOWN_REPORT_FILE};
+use night_shift::report::{
+    MorningReport, CSV_REPORT_FILE, HTML_REPORT_FILE, JSON_REPORT_FILE, MARKDOWN_REPORT_FILE,
+};
 use night_shift::verify::Status;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -315,4 +317,77 @@ fn pipeline_policy_duplicate_threshold_changes_suggestions() {
         }
         PipelineOutcome::Interrupted { .. } => panic!("expected completion"),
     }
+}
+
+#[test]
+fn cli_report_config_and_cli_override_precedence() {
+    let temp = TempDir::new("report-cfg");
+    let cfg_path = temp.path.join("formats.toml");
+    fs::write(&cfg_path, "[report]\nformats = [\"csv\", \"html\"]\n").unwrap();
+
+    let cfg_state = temp.path.join("cfg-state");
+    let cfg_out = temp.path.join("cfg-out");
+    let fixture = fixture_path();
+    let from_cfg = run_cli(&[
+        "triage",
+        "--config",
+        cfg_path.to_str().unwrap(),
+        "--fixture",
+        fixture.to_str().unwrap(),
+        "--state-dir",
+        cfg_state.to_str().unwrap(),
+        "--out",
+        cfg_out.to_str().unwrap(),
+    ]);
+    assert!(
+        from_cfg.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&from_cfg.stderr)
+    );
+    assert!(!cfg_out.join(MARKDOWN_REPORT_FILE).exists());
+    assert!(!cfg_out.join(JSON_REPORT_FILE).exists());
+    assert!(cfg_out.join(CSV_REPORT_FILE).is_file());
+    assert!(cfg_out.join(HTML_REPORT_FILE).is_file());
+
+    // CLI --format overrides config [report].formats.
+    let cli_state = temp.path.join("cli-state");
+    let cli_out = temp.path.join("cli-out");
+    let from_cli = run_cli(&[
+        "triage",
+        "--config",
+        cfg_path.to_str().unwrap(),
+        "--fixture",
+        fixture.to_str().unwrap(),
+        "--state-dir",
+        cli_state.to_str().unwrap(),
+        "--out",
+        cli_out.to_str().unwrap(),
+        "--format",
+        "json",
+    ]);
+    assert!(
+        from_cli.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&from_cli.stderr)
+    );
+    assert!(!cli_out.join(MARKDOWN_REPORT_FILE).exists());
+    assert!(cli_out.join(JSON_REPORT_FILE).is_file());
+    assert!(!cli_out.join(CSV_REPORT_FILE).exists());
+    assert!(!cli_out.join(HTML_REPORT_FILE).exists());
+
+    // Invalid [report].formats exits 1 naming the config file and allowed values.
+    let bad_path = temp.path.join("bad-report.toml");
+    fs::write(&bad_path, "[report]\nformats = [\"yaml\"]\n").unwrap();
+    let bad = run_cli(&[
+        "triage",
+        "--config",
+        bad_path.to_str().unwrap(),
+        "--fixture",
+        fixture.to_str().unwrap(),
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    let stderr = String::from_utf8(bad.stderr).unwrap();
+    assert!(stderr.contains("bad-report.toml"), "{stderr}");
+    assert!(stderr.contains("yaml"), "{stderr}");
+    assert!(stderr.contains("markdown, json, csv, html"), "{stderr}");
 }

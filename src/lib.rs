@@ -40,7 +40,7 @@ use crate::classify::{Classifier, RuleClassifier};
 use crate::cli::{Cli, Command, TriageArgs, DEFAULT_FIXTURE_PATH};
 use crate::config::Config;
 use crate::duplicates::suggest_duplicates;
-use crate::error::TriageError;
+use crate::error::{ReportError, TriageError};
 use crate::intake::fixture::FixtureSource;
 use crate::intake::github::GitHubSource;
 use crate::intake::FetchRequest;
@@ -50,6 +50,7 @@ use crate::pipeline::{
     run_pipeline_with_policy, run_watch_with_policy, stage_intake, PipelineConfig, PipelineOutcome,
     PipelinePolicy, WatchConfig, WatchOutcome, INTERRUPT_EXIT_CODE,
 };
+use crate::report::{parse_report_formats, WrittenReports, ALL_REPORT_FORMATS};
 use crate::state::{fixture_source_fingerprint, github_source_fingerprint_with_base};
 
 /// Binary name used in CLI output.
@@ -204,7 +205,11 @@ enum TriageRun {
 fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
     let app_config = Config::load(args.config.as_deref())?;
     let classifier = RuleClassifier::from_config(&app_config.classifier);
-    let policy = PipelinePolicy::from_config(&app_config);
+    let mut policy = PipelinePolicy::from_config(&app_config);
+    if let Some(cli_formats) = &args.format {
+        policy.report_formats = parse_report_formats(cli_formats)
+            .map_err(|message| ReportError::InvalidFormat { message })?;
+    }
 
     let request = FetchRequest {
         since: args.since.clone(),
@@ -279,12 +284,7 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
                     stats.last_duplicate_suggestions,
                 );
                 if let Some(written) = last_written {
-                    let _ = write!(
-                        summary,
-                        "\nreport markdown: {}\nreport json: {}",
-                        written.markdown_path.display(),
-                        written.json_path.display()
-                    );
+                    append_written_report_lines(&mut summary, &written);
                 }
                 Ok(TriageRun::Completed(summary))
             }
@@ -310,20 +310,22 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
             stats,
             report,
             written,
-        } => Ok(TriageRun::Completed(format!(
-            "fetched {} issue(s) from {}\nprocessed={} reused={} duplicates_recomputed={}\nsuggested={} needs_review={} skipped={} duplicate_suggestions={}\nreport markdown: {}\nreport json: {}",
-            report.summary.issues_fetched,
-            source_label,
-            stats.processed,
-            stats.reused,
-            stats.duplicates_recomputed,
-            report.summary.suggested,
-            report.summary.needs_review,
-            report.summary.skipped,
-            report.summary.duplicate_suggestions,
-            written.markdown_path.display(),
-            written.json_path.display()
-        ))),
+        } => {
+            let mut summary = format!(
+                "fetched {} issue(s) from {}\nprocessed={} reused={} duplicates_recomputed={}\nsuggested={} needs_review={} skipped={} duplicate_suggestions={}",
+                report.summary.issues_fetched,
+                source_label,
+                stats.processed,
+                stats.reused,
+                stats.duplicates_recomputed,
+                report.summary.suggested,
+                report.summary.needs_review,
+                report.summary.skipped,
+                report.summary.duplicate_suggestions,
+            );
+            append_written_report_lines(&mut summary, &written);
+            Ok(TriageRun::Completed(summary))
+        }
         PipelineOutcome::Interrupted { stats, reason } => Ok(TriageRun::Interrupted(format!(
             "{reason} (processed={} reused={} duplicates_recomputed={}; state saved in '{}')",
             stats.processed,
@@ -331,5 +333,13 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
             stats.duplicates_recomputed,
             args.state_dir.display()
         ))),
+    }
+}
+
+fn append_written_report_lines(summary: &mut String, written: &WrittenReports) {
+    for format in ALL_REPORT_FORMATS {
+        if let Some(path) = written.path_for(format) {
+            let _ = write!(summary, "\nreport {}: {}", format.as_str(), path.display());
+        }
     }
 }

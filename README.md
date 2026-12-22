@@ -95,7 +95,8 @@ Subcommand: `night-shift triage [OPTIONS]`
 | `--fixture <PATH>` | `fixtures/issues.json` | Offline JSON fixture path (conflicts with `--repo`) |
 | `--repo <OWNER/NAME>` | none | Read-only GitHub repository (conflicts with `--fixture`) |
 | `--state-dir <DIR>` | `.night-shift` | Directory for `state.json` and `log.jsonl` |
-| `--out <DIR>` | `.night-shift/out` | Directory for `report.md` and `report.json` |
+| `--out <DIR>` | `.night-shift/out` | Directory for generated report files |
+| `--format <FORMAT>` | `markdown,json` (or `[report].formats`) | Output format(s): `markdown`, `json`, `csv`, `html` (comma-separated or repeated) |
 | `--dry-run` | off (behavior is always read-only) | Prints dry-run confirmation note |
 | `--max-issues <N>` | none | Maximum number of issues to fetch |
 | `--since <RFC3339>` | none | Only fetch issues updated at or after this RFC3339 timestamp |
@@ -140,6 +141,14 @@ Runtime directories `.night-shift/` and `.night-shift-demo/` are listed in
 - `<out>/report.json` - deterministic pretty-printed JSON report
   (`schema_version: 1`, `source`, `dry_run: true`, `summary`, `suggestions`,
   `needs_review`, `skipped`) sorted by ascending issue number.
+- `<out>/report.csv` - optional deterministic UTF-8 CSV (no BOM, `\n` endings)
+  with columns `number,title,url,state,decision,category,confidence,duplicate_of,duplicate_similarity,review_reasons,evidence_count`.
+  Cells starting with `=`, `+`, `-`, or `@` (after optional leading whitespace)
+  are prefixed with `'` to prevent spreadsheet formula injection.
+- `<out>/report.html` - optional self-contained single-file HTML dashboard with
+  inline CSS/JS (no external assets), summary cards, client-side filter tabs
+  (`All`, `Suggested`, `Needs review`, `Skipped`, `Duplicates`), escaped dynamic
+  text, `http://`/`https://`-only links, and no wall-clock timestamps.
 
 ## Architecture overview
 

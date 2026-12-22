@@ -162,6 +162,10 @@ pub enum ReportError {
     Io { path: PathBuf, source: io::Error },
     /// Failed to serialize the JSON report.
     Json { source: serde_json::Error },
+    /// Failed to serialize the CSV report.
+    Csv { source: csv::Error },
+    /// Invalid or empty report format selection.
+    InvalidFormat { message: String },
 }
 
 impl fmt::Display for ReportError {
@@ -173,6 +177,10 @@ impl fmt::Display for ReportError {
             Self::Json { source } => {
                 write!(formatter, "failed to serialize JSON report: {source}")
             }
+            Self::Csv { source } => {
+                write!(formatter, "failed to serialize CSV report: {source}")
+            }
+            Self::InvalidFormat { message } => formatter.write_str(message),
         }
     }
 }
@@ -182,6 +190,8 @@ impl std::error::Error for ReportError {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::Json { source } => Some(source),
+            Self::Csv { source } => Some(source),
+            Self::InvalidFormat { .. } => None,
         }
     }
 }

@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use night_shift::report::{MorningReport, JSON_REPORT_FILE, MARKDOWN_REPORT_FILE};
+use night_shift::report::{
+    MorningReport, CSV_REPORT_FILE, HTML_REPORT_FILE, JSON_REPORT_FILE, MARKDOWN_REPORT_FILE,
+};
 use night_shift::state::{LOG_FILE, STATE_FILE};
 
 struct TempDir {
@@ -359,4 +361,86 @@ fn triage_invalid_since_exits_one() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert!(stderr.starts_with("error: invalid --since timestamp"));
+}
+
+#[test]
+fn triage_format_flag_supports_csv_html_and_repeated_values() {
+    let fixture = fixture_path();
+    let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+
+    // Comma-separated list writes only csv + html and prints only those lines.
+    let temp = TempDir::new("format-comma");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    let output = run_cli(&[
+        "triage",
+        "--fixture",
+        fixture_str,
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--format",
+        "csv,html",
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!out_dir.join(MARKDOWN_REPORT_FILE).exists());
+    assert!(!out_dir.join(JSON_REPORT_FILE).exists());
+    assert!(out_dir.join(CSV_REPORT_FILE).is_file());
+    assert!(out_dir.join(HTML_REPORT_FILE).is_file());
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("report markdown:"), "{stdout}");
+    assert!(!stdout.contains("report json:"), "{stdout}");
+    assert!(stdout.contains("report csv:"), "{stdout}");
+    assert!(stdout.contains("report html:"), "{stdout}");
+
+    // Repeated --format flags also work.
+    let temp_rep = TempDir::new("format-repeat");
+    let rep_state = temp_rep.path.join("state");
+    let rep_out = temp_rep.path.join("out");
+    let rep = run_cli(&[
+        "triage",
+        "--fixture",
+        fixture_str,
+        "--state-dir",
+        rep_state.to_str().unwrap(),
+        "--out",
+        rep_out.to_str().unwrap(),
+        "--format",
+        "csv",
+        "--format",
+        "html",
+    ]);
+    assert!(
+        rep.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&rep.stderr)
+    );
+    assert!(!rep_out.join(MARKDOWN_REPORT_FILE).exists());
+    assert!(!rep_out.join(JSON_REPORT_FILE).exists());
+    assert_eq!(
+        fs::read(out_dir.join(CSV_REPORT_FILE)).unwrap(),
+        fs::read(rep_out.join(CSV_REPORT_FILE)).unwrap()
+    );
+    assert_eq!(
+        fs::read(out_dir.join(HTML_REPORT_FILE)).unwrap(),
+        fs::read(rep_out.join(HTML_REPORT_FILE)).unwrap()
+    );
+}
+
+#[test]
+fn triage_invalid_format_exits_one_with_allowed_values() {
+    let fixture = fixture_path();
+    let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+
+    let output = run_cli(&["triage", "--fixture", fixture_str, "--format", "bogus"]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert!(stderr.contains("bogus"), "{stderr}");
+    assert!(stderr.contains("markdown, json, csv, html"), "{stderr}");
 }
