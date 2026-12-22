@@ -1,98 +1,107 @@
-//! Night Shift Triage command-line scaffold.
+//! Night Shift Triage library and CLI runner.
 //!
-//! This crate contains only the issue 1 scaffold: a small argument parser and
-//! usage text. Issue intake, classification, duplicate detection, validation,
-//! reporting, and Omega integration are intentionally left for later issues.
+//! Issue 02 provides read-only issue intake from offline JSON fixtures and the
+//! GitHub REST API (with pagination, conditional requests, and rate-limit
+//! reporting). Classification, duplicate detection, reporting, and checkpoint
+//! resume are planned for later issues.
 
-use std::fmt;
+pub mod cli;
+pub mod error;
+pub mod intake;
+pub mod model;
 
-/// Binary name used in help and error output.
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+use clap::{CommandFactory, Parser};
+
+use crate::cli::{Cli, Command, TriageArgs, DEFAULT_FIXTURE_PATH};
+use crate::error::IntakeError;
+use crate::intake::fixture::FixtureSource;
+use crate::intake::github::GitHubSource;
+use crate::intake::{FetchRequest, IssueSource};
+
+/// Binary name used in CLI output.
 pub const BIN_NAME: &str = "night-shift";
 
-/// Help text printed by the scaffold CLI.
-pub const USAGE: &str = "\
-Night Shift Triage — scaffold CLI
-
-Usage:
-  night-shift [OPTIONS]
-
-Options:
-  -h, --help     Show this help text
-  -V, --version  Show the version
-
-This is the issue 1 scaffold. Triage commands are not implemented yet.
-";
-
-/// Action requested on the command line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    Help,
-    Version,
-}
-
-/// Error returned for invalid command-line input.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CliError {
-    message: String,
-}
-
-impl CliError {
-    fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
-    }
-
-    /// Human-readable error message.
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-}
-
-impl fmt::Display for CliError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for CliError {}
-
-/// Parse command-line arguments, excluding the executable name.
-///
-/// With no arguments, help is returned. Only the scaffold flags are
-/// recognized so that later-issue commands remain explicitly unimplemented.
-pub fn parse_args<I, S>(args: I) -> Result<Action, CliError>
+/// Run the CLI using the provided argument iterator (including argv[0]).
+pub fn run<I, S>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = S>,
-    S: AsRef<str>,
+    S: Into<OsString> + Clone,
 {
-    let mut args = args.into_iter();
-    let first = match args.next() {
-        Some(value) => value,
-        None => return Ok(Action::Help),
-    };
+    let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    if args.len() <= 1 {
+        let mut stdout = io::stdout().lock();
+        let mut cmd = Cli::command();
+        if cmd.write_help(&mut stdout).is_ok() {
+            let _ = writeln!(stdout);
+        }
+        return ExitCode::SUCCESS;
+    }
 
-    let action = match first.as_ref() {
-        "-h" | "--help" => Action::Help,
-        "-V" | "--version" => Action::Version,
-        other => {
-            return Err(CliError::new(format!(
-                "unrecognized argument '{other}'"
-            )))
+    let cli = match Cli::try_parse_from(args) {
+        Ok(cli) => cli,
+        Err(err) => {
+            let _ = err.print();
+            let code = u8::try_from(err.exit_code()).unwrap_or(2);
+            return ExitCode::from(code);
         }
     };
 
-    if let Some(extra) = args.next() {
-        return Err(CliError::new(format!(
-            "unexpected argument '{}'",
-            extra.as_ref()
-        )));
+    match cli.command {
+        None => {
+            let mut stdout = io::stdout().lock();
+            let mut cmd = Cli::command();
+            if cmd.write_help(&mut stdout).is_ok() {
+                let _ = writeln!(stdout);
+            }
+            ExitCode::SUCCESS
+        }
+        Some(Command::Triage(triage_args)) => match execute_triage(&triage_args) {
+            Ok(summary) => {
+                if triage_args.dry_run {
+                    eprintln!("note: dry-run performs no GitHub writes");
+                }
+                println!("{summary}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::from(1)
+            }
+        },
     }
-
-    Ok(action)
 }
 
-/// Version line printed for `--version`.
-pub fn version_line() -> String {
-    format!("{BIN_NAME} {}", env!("CARGO_PKG_VERSION"))
+fn execute_triage(args: &TriageArgs) -> Result<String, IntakeError> {
+    let request = FetchRequest {
+        since: args.since.clone(),
+        etag: None,
+        max_issues: args.max_issues,
+    };
+
+    if let Some(repo) = &args.repo {
+        let token = std::env::var("GITHUB_TOKEN").ok();
+        let source = GitHubSource::new(repo, token)?;
+        let result = source.fetch(&request)?;
+        Ok(format!(
+            "fetched {} issue(s) from github {}",
+            result.issues.len(),
+            source.repo()
+        ))
+    } else {
+        let path = args
+            .fixture
+            .clone()
+            .unwrap_or_else(|| DEFAULT_FIXTURE_PATH.into());
+        let source = FixtureSource::new(&path);
+        let result = source.fetch(&request)?;
+        Ok(format!(
+            "fetched {} issue(s) from fixture {}",
+            result.issues.len(),
+            path.display()
+        ))
+    }
 }
