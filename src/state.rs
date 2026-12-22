@@ -459,6 +459,24 @@ impl StateStore {
         })
     }
 
+    /// Load and parse `state.json` if it exists, without checking source or
+    /// pipeline version compatibility. Returns `Ok(None)` when absent.
+    pub fn load_raw_if_exists(&self) -> Result<Option<StateSnapshot>, StateError> {
+        let path = self.state_path();
+        let raw = match fs::read_to_string(&path) {
+            Ok(content) => content,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(StateError::Io { path, source }),
+        };
+
+        let snapshot: StateSnapshot =
+            serde_json::from_str(&raw).map_err(|source| StateError::Json {
+                path: path.clone(),
+                source,
+            })?;
+        Ok(Some(snapshot))
+    }
+
     /// Load and validate `state.json` if it exists; return `Ok(None)` when absent.
     pub fn load_if_exists(
         &self,
@@ -474,18 +492,10 @@ impl StateStore {
         expected_source: &str,
         expected_pipeline_version: &str,
     ) -> Result<Option<StateSnapshot>, StateError> {
-        let path = self.state_path();
-        let raw = match fs::read_to_string(&path) {
-            Ok(content) => content,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(source) => return Err(StateError::Io { path, source }),
+        let Some(snapshot) = self.load_raw_if_exists()? else {
+            return Ok(None);
         };
-
-        let snapshot: StateSnapshot =
-            serde_json::from_str(&raw).map_err(|source| StateError::Json {
-                path: path.clone(),
-                source,
-            })?;
+        let path = self.state_path();
         snapshot.validate_with_pipeline_version(
             &path,
             expected_source,

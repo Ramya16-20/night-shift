@@ -22,6 +22,7 @@ pub mod error;
 pub mod intake;
 pub mod model;
 pub mod normalize;
+pub mod ops;
 pub mod pipeline;
 pub mod report;
 pub mod state;
@@ -46,6 +47,7 @@ use crate::intake::github::GitHubSource;
 use crate::intake::FetchRequest;
 use crate::intake::IssueSource;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
+use crate::ops::{run_completions, run_doctor, run_explain};
 use crate::pipeline::{
     run_pipeline_with_policy, run_watch_with_policy, stage_intake, PipelineConfig, PipelineOutcome,
     PipelinePolicy, WatchConfig, WatchOutcome, INTERRUPT_EXIT_CODE,
@@ -191,6 +193,42 @@ where
             }
             Err(err) => {
                 eprintln!("error: {err}");
+                ExitCode::from(1)
+            }
+        },
+        Some(Command::Doctor(doctor_args)) => {
+            let report = run_doctor(&doctor_args);
+            if doctor_args.json {
+                match report.render_json() {
+                    Ok(json) => print!("{json}"),
+                    Err(err) => {
+                        eprintln!("error: failed to serialize doctor report JSON: {err}");
+                        return ExitCode::from(1);
+                    }
+                }
+            } else {
+                print!("{}", report.render_text());
+            }
+            if report.ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        Some(Command::Explain(explain_args)) => match run_explain(&explain_args) {
+            Ok(output) => {
+                print!("{output}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::from(1)
+            }
+        },
+        Some(Command::Completions(completions_args)) => match run_completions(&completions_args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: failed to generate shell completions: {err}");
                 ExitCode::from(1)
             }
         },

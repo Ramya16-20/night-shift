@@ -110,6 +110,35 @@ Exit codes: `0` success (or `--help`/`--version`), `1` runtime/state/intake
 error, `2` CLI misuse (invalid flags, durations, or cycle counts), and `75`
 simulated `--fail-after` interruption.
 
+## Operator commands
+
+In addition to `triage`, Night Shift provides read-only operator utilities:
+
+- `night-shift doctor [--config PATH] [--state-dir DIR] [--fixture PATH | --repo OWNER/NAME] [--online] [--json]` —
+  offline by default. Validates configuration, report formats, state directory
+  writability (warning without creating it if missing), `state.json`
+  schema/pipeline/source compatibility, `log.jsonl` parseability, and whether
+  the configured token env var is set (never printing its value). Pass
+  `--online` to perform a read-only `GET <api_base>/rate_limit` check using the
+  configured origin-restricted auth rules. Exits `0` when no checks fail
+  (`warn` still exits `0`), `1` on any failure, and `2` on CLI misuse.
+- `night-shift explain <NUMBER> [--state-dir DIR] [--json]` — inspects a stored
+  issue record in `<state-dir>/state.json` and prints its decision
+  (`suggested`, `needs_review`, or `skipped`), category/confidence, verbatim
+  evidence citations, duplicate suggestions, review reasons, and short content
+  and basis hashes.
+- `night-shift completions <SHELL>` — generates shell completion scripts for
+  `bash`, `zsh`, `fish`, `powershell`, or `elvish` to stdout.
+
+```sh
+night-shift doctor
+night-shift doctor --fixture fixtures/issues.json --state-dir .night-shift --json
+night-shift doctor --online
+night-shift explain 101 --state-dir .night-shift
+night-shift explain 105 --state-dir .night-shift --json
+night-shift completions bash > ~/.local/share/bash-completion/completions/night-shift
+```
+
 ## Configuration
 
 Night Shift supports an optional validated TOML config file (`night-shift.toml` in the

@@ -199,32 +199,165 @@ impl<T: HttpTransport> GitHubSource<T> {
     }
 
     fn build_headers(&self, url: &str, etag: Option<&str>) -> Vec<(String, String)> {
-        let mut headers = vec![
-            (
-                "Accept".to_string(),
-                "application/vnd.github+json".to_string(),
-            ),
-            (
-                "User-Agent".to_string(),
-                format!("night-shift/{}", env!("CARGO_PKG_VERSION")),
-            ),
-            ("X-GitHub-Api-Version".to_string(), "2022-11-28".to_string()),
-        ];
-
-        if let Some(token) = &self.token {
-            if origins_match(url, &self.base_url) {
-                headers.push(("Authorization".to_string(), format!("Bearer {token}")));
-            }
-        }
-
-        if let Some(etag_value) = etag {
-            if !etag_value.contains('\r') && !etag_value.contains('\n') {
-                headers.push(("If-None-Match".to_string(), etag_value.to_string()));
-            }
-        }
-
-        headers
+        build_request_headers(url, &self.base_url, self.token.as_deref(), etag)
     }
+}
+
+/// Core REST API rate-limit status returned by `GET <api_base>/rate_limit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateLimitInfo {
+    /// Maximum core requests permitted in the current window.
+    pub limit: u64,
+    /// Remaining core requests available in the current window.
+    pub remaining: u64,
+    /// Unix epoch timestamp (seconds) when the core window resets.
+    pub reset: u64,
+}
+
+/// Perform a read-only `GET <api_base>/rate_limit` request using the same
+/// HTTPS validation and origin-restricted `Authorization` header rules as
+/// [`GitHubSource`].
+pub fn fetch_rate_limit<T: HttpTransport>(
+    api_base: &str,
+    token: Option<&str>,
+    transport: &T,
+) -> Result<RateLimitInfo, IntakeError> {
+    let trimmed = api_base.trim_end_matches('/');
+    validate_api_base_url(trimmed)?;
+    let url = format!("{trimmed}/rate_limit");
+    validate_https_url(&url)?;
+    if !origins_match(&url, trimmed) {
+        return Err(IntakeError::UnsafeUrl {
+            url,
+            reason: "rate_limit URL changed origin",
+        });
+    }
+
+    let token = token.filter(|t| !t.trim().is_empty());
+    let headers = build_request_headers(&url, trimmed, token, None);
+    let response = transport.get(&url, &headers)?;
+
+    match response.status {
+        200 => parse_rate_limit_response(&response.body, &url),
+        401 => Err(IntakeError::Unauthorized {
+            message: extract_api_message(&response.body),
+        }),
+        404 => Err(IntakeError::NotFound {
+            message: extract_api_message(&response.body),
+        }),
+        403 | 429 => Err(map_rate_limit_or_status(&response)),
+        status => Err(IntakeError::HttpStatus {
+            status,
+            message: extract_api_message(&response.body),
+        }),
+    }
+}
+
+fn build_request_headers(
+    url: &str,
+    base_url: &str,
+    token: Option<&str>,
+    etag: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut headers = vec![
+        (
+            "Accept".to_string(),
+            "application/vnd.github+json".to_string(),
+        ),
+        (
+            "User-Agent".to_string(),
+            format!("night-shift/{}", env!("CARGO_PKG_VERSION")),
+        ),
+        ("X-GitHub-Api-Version".to_string(), "2022-11-28".to_string()),
+    ];
+
+    if let Some(token) = token {
+        if origins_match(url, base_url) {
+            headers.push(("Authorization".to_string(), format!("Bearer {token}")));
+        }
+    }
+
+    if let Some(etag_value) = etag {
+        if !etag_value.contains('\r') && !etag_value.contains('\n') {
+            headers.push(("If-None-Match".to_string(), etag_value.to_string()));
+        }
+    }
+
+    headers
+}
+
+fn map_rate_limit_or_status(response: &HttpResponse) -> IntakeError {
+    let remaining = response.header("x-ratelimit-remaining").map(str::trim);
+    let retry_after_secs = response
+        .header("retry-after")
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let reset_at_epoch = response
+        .header("x-ratelimit-reset")
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let message = extract_api_message(&response.body);
+
+    if response.status == 429 || remaining == Some("0") || retry_after_secs.is_some() {
+        let wait = retry_after_secs.map(Duration::from_secs).or_else(|| {
+            reset_at_epoch.map(|reset| {
+                let now = current_epoch_secs();
+                Duration::from_secs(reset.saturating_sub(now))
+            })
+        });
+        return IntakeError::RateLimited {
+            status: response.status,
+            wait,
+            retry_after_secs,
+            reset_at_epoch,
+            message,
+        };
+    }
+
+    IntakeError::HttpStatus {
+        status: response.status,
+        message,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRateLimitResponse {
+    #[serde(default)]
+    resources: Option<RawRateLimitResources>,
+    #[serde(default)]
+    rate: Option<RawRateLimitBucket>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRateLimitResources {
+    #[serde(default)]
+    core: Option<RawRateLimitBucket>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRateLimitBucket {
+    limit: u64,
+    remaining: u64,
+    reset: u64,
+}
+
+fn parse_rate_limit_response(body: &str, url: &str) -> Result<RateLimitInfo, IntakeError> {
+    let parsed: RawRateLimitResponse =
+        serde_json::from_str(body).map_err(|source| IntakeError::Json {
+            context: format!("GitHub rate_limit response '{url}'"),
+            source,
+        })?;
+    let bucket = parsed
+        .resources
+        .and_then(|resources| resources.core)
+        .or(parsed.rate)
+        .ok_or_else(|| IntakeError::HttpStatus {
+            status: 200,
+            message: "rate_limit response is missing resources.core".to_string(),
+        })?;
+    Ok(RateLimitInfo {
+        limit: bucket.limit,
+        remaining: bucket.remaining,
+        reset: bucket.reset,
+    })
 }
 
 impl<T: HttpTransport> IssueSource for GitHubSource<T> {
@@ -316,38 +449,7 @@ impl<T: HttpTransport> IssueSource for GitHubSource<T> {
                     });
                 }
                 403 | 429 => {
-                    let remaining = response.header("x-ratelimit-remaining").map(str::trim);
-                    let retry_after_secs = response
-                        .header("retry-after")
-                        .and_then(|v| v.trim().parse::<u64>().ok());
-                    let reset_at_epoch = response
-                        .header("x-ratelimit-reset")
-                        .and_then(|v| v.trim().parse::<u64>().ok());
-                    let message = extract_api_message(&response.body);
-
-                    if response.status == 429
-                        || remaining == Some("0")
-                        || retry_after_secs.is_some()
-                    {
-                        let wait = retry_after_secs.map(Duration::from_secs).or_else(|| {
-                            reset_at_epoch.map(|reset| {
-                                let now = current_epoch_secs();
-                                Duration::from_secs(reset.saturating_sub(now))
-                            })
-                        });
-                        return Err(IntakeError::RateLimited {
-                            status: response.status,
-                            wait,
-                            retry_after_secs,
-                            reset_at_epoch,
-                            message,
-                        });
-                    }
-
-                    return Err(IntakeError::HttpStatus {
-                        status: response.status,
-                        message,
-                    });
+                    return Err(map_rate_limit_or_status(&response));
                 }
                 status => {
                     return Err(IntakeError::HttpStatus {
