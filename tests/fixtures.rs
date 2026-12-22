@@ -55,7 +55,14 @@ fn every_fixture_issue_has_the_expected_schema() {
         assert!(number > 0, "issue number must be positive");
         assert!(numbers.insert(number), "issue numbers must be unique");
 
-        for field in ["title", "body", "author", "created_at", "updated_at", "html_url"] {
+        for field in [
+            "title",
+            "body",
+            "author",
+            "created_at",
+            "updated_at",
+            "html_url",
+        ] {
             let value = object[field]
                 .as_str()
                 .unwrap_or_else(|| panic!("issue {number} field '{field}' is a string"));
@@ -87,7 +94,7 @@ fn every_fixture_issue_has_the_expected_schema() {
         assert!(
             object["html_url"]
                 .as_str()
-                .map_or(false, |url| url.starts_with("https://")),
+                .is_some_and(|url| url.starts_with("https://")),
             "issue {number} html_url is an https URL"
         );
     }
@@ -103,10 +110,10 @@ fn fixture_contains_duplicate_candidates_and_an_unclear_issue() {
         .filter(|issue| {
             issue["title"]
                 .as_str()
-                .map_or(false, |title| title.to_lowercase().contains("crash"))
+                .is_some_and(|title| title.to_lowercase().contains("crash"))
                 && issue["body"]
                     .as_str()
-                    .map_or(false, |body| body.to_lowercase().contains("overdue"))
+                    .is_some_and(|body| body.to_lowercase().contains("overdue"))
         })
         .count();
     assert!(
@@ -117,7 +124,7 @@ fn fixture_contains_duplicate_candidates_and_an_unclear_issue() {
     let has_unlabeled_issue = issues.iter().any(|issue| {
         issue["labels"]
             .as_array()
-            .map_or(false, |labels| labels.is_empty())
+            .is_some_and(|labels| labels.is_empty())
     });
     assert!(
         has_unlabeled_issue,
@@ -131,23 +138,17 @@ fn fixture_covers_the_documented_case_mix() {
     let issues = fixture.as_array().expect("fixture root is an array");
 
     let has_label = |issue: &Value, expected: &str| {
-        issue["labels"].as_array().map_or(false, |labels| {
-            labels
-                .iter()
-                .any(|label| label.as_str() == Some(expected))
-        })
+        issue["labels"]
+            .as_array()
+            .is_some_and(|labels| labels.iter().any(|label| label.as_str() == Some(expected)))
     };
 
     assert!(
-        issues
-            .iter()
-            .any(|issue| has_label(issue, "enhancement")),
+        issues.iter().any(|issue| has_label(issue, "enhancement")),
         "fixture should include a feature request"
     );
     assert!(
-        issues
-            .iter()
-            .any(|issue| has_label(issue, "documentation")),
+        issues.iter().any(|issue| has_label(issue, "documentation")),
         "fixture should include a documentation bug"
     );
     assert!(

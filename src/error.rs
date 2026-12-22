@@ -1,0 +1,156 @@
+//! Error types for issue validation and intake.
+
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Error returned when validating an issue or dataset against fixture rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidationError {
+    message: String,
+}
+
+impl ValidationError {
+    /// Create a validation error with a descriptive message.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    /// Human-readable validation error message.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for ValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ValidationError {}
+
+/// Error returned by issue intake sources.
+#[derive(Debug)]
+pub enum IntakeError {
+    /// Failed to read a local fixture file.
+    Io { path: PathBuf, source: io::Error },
+    /// Failed to deserialize JSON issue data.
+    Json {
+        context: String,
+        source: serde_json::Error,
+    },
+    /// Issue dataset failed validation rules.
+    Validation(ValidationError),
+    /// Repository argument was not in safe `owner/name` format.
+    InvalidRepo { repo: String, reason: &'static str },
+    /// `since` timestamp was not valid RFC3339.
+    InvalidSince { value: String, reason: &'static str },
+    /// Rejected an unsafe URL (for example non-HTTPS or unexpected host).
+    UnsafeUrl { url: String, reason: &'static str },
+    /// Underlying HTTP transport error.
+    Transport { message: String },
+    /// HTTP 401 authentication failure.
+    Unauthorized { message: String },
+    /// HTTP 404 repository or resource not found.
+    NotFound { message: String },
+    /// GitHub rate limit reached (HTTP 403/429).
+    RateLimited {
+        status: u16,
+        wait: Option<Duration>,
+        retry_after_secs: Option<u64>,
+        reset_at_epoch: Option<u64>,
+        message: String,
+    },
+    /// Unexpected non-success HTTP status code.
+    HttpStatus { status: u16, message: String },
+    /// Pagination exceeded the configured maximum page count.
+    PaginationLimit { max_pages: usize },
+}
+
+impl IntakeError {
+    /// Wait duration exposed by a rate-limit error, if available.
+    pub fn retry_wait(&self) -> Option<Duration> {
+        match self {
+            Self::RateLimited { wait, .. } => *wait,
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for IntakeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, source } => {
+                write!(formatter, "failed to read '{}': {source}", path.display())
+            }
+            Self::Json { context, source } => {
+                write!(formatter, "failed to parse JSON from {context}: {source}")
+            }
+            Self::Validation(err) => write!(formatter, "invalid issue data: {err}"),
+            Self::InvalidRepo { repo, reason } => {
+                write!(formatter, "invalid repository '{repo}': {reason}")
+            }
+            Self::InvalidSince { value, reason } => {
+                write!(formatter, "invalid --since timestamp '{value}': {reason}")
+            }
+            Self::UnsafeUrl { url, reason } => {
+                write!(formatter, "rejected unsafe URL '{url}': {reason}")
+            }
+            Self::Transport { message } => write!(formatter, "HTTP transport error: {message}"),
+            Self::Unauthorized { message } => {
+                write!(
+                    formatter,
+                    "GitHub authentication failed (HTTP 401): {message}"
+                )
+            }
+            Self::NotFound { message } => {
+                write!(formatter, "GitHub resource not found (HTTP 404): {message}")
+            }
+            Self::RateLimited {
+                status,
+                wait,
+                message,
+                ..
+            } => {
+                write!(
+                    formatter,
+                    "GitHub rate limit exceeded (HTTP {status}): {message}"
+                )?;
+                if let Some(duration) = wait {
+                    write!(formatter, " (retry after {}s)", duration.as_secs())?;
+                }
+                Ok(())
+            }
+            Self::HttpStatus { status, message } => {
+                write!(formatter, "GitHub API returned HTTP {status}: {message}")
+            }
+            Self::PaginationLimit { max_pages } => {
+                write!(
+                    formatter,
+                    "pagination exceeded maximum of {max_pages} page(s); aborting to avoid an infinite loop"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for IntakeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::Json { source, .. } => Some(source),
+            Self::Validation(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<ValidationError> for IntakeError {
+    fn from(value: ValidationError) -> Self {
+        Self::Validation(value)
+    }
+}

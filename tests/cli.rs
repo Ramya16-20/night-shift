@@ -1,6 +1,6 @@
+use std::path::PathBuf;
 use std::process::{Command, Output};
-
-use night_shift::{parse_args, Action, USAGE};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn run_cli(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_night-shift"))
@@ -9,14 +9,31 @@ fn run_cli(args: &[&str]) -> Output {
         .expect("night-shift binary runs")
 }
 
+fn fixture_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join("issues.json")
+}
+
+fn unique_temp_dir(label: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock is after epoch")
+        .as_nanos();
+    std::env::temp_dir().join(format!(
+        "night-shift-cli-test-{label}-{}-{nanos}",
+        std::process::id()
+    ))
+}
+
 #[test]
 fn help_flag_prints_usage_and_succeeds() {
     let output = run_cli(&["--help"]);
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
-    assert_eq!(stdout, USAGE);
     assert!(stdout.contains("Usage:"));
+    assert!(stdout.contains("triage"));
     assert!(stdout.contains("--version"));
     assert!(output.stderr.is_empty());
 }
@@ -27,16 +44,19 @@ fn short_help_flag_prints_usage_and_succeeds() {
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
-    assert_eq!(stdout, USAGE);
+    assert!(stdout.contains("Usage:"));
+    assert!(stdout.contains("triage"));
 }
 
 #[test]
-fn no_arguments_prints_usage_and_succeeds() {
+fn no_arguments_prints_help_and_exits_zero() {
     let output = run_cli(&[]);
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
-    assert_eq!(stdout, USAGE);
+    assert!(stdout.contains("Usage:"));
+    assert!(stdout.contains("triage"));
+    assert!(output.stderr.is_empty());
 }
 
 #[test]
@@ -64,29 +84,154 @@ fn short_version_flag_prints_package_version() {
 }
 
 #[test]
-fn unknown_argument_fails_with_exit_code_two() {
-    let output = run_cli(&["--triage"]);
+fn unknown_argument_exits_with_code_two() {
+    let output = run_cli(&["--unknown-flag"]);
 
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
-    assert!(stderr.contains("unrecognized argument '--triage'"));
-    assert!(stderr.contains("Try 'night-shift --help' for usage."));
+    assert!(stderr.contains("unexpected argument '--unknown-flag'"));
 }
 
 #[test]
-fn extra_argument_after_flag_is_rejected() {
-    let output = run_cli(&["--version", "extra"]);
+fn triage_fixture_fetches_all_six_issues_without_network() {
+    let fixture = fixture_path();
+    let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+    let temp = unique_temp_dir("fixture");
+    let state_dir = temp.join("state");
+    let out_dir = temp.join("out");
+    let state_str = state_dir.to_str().expect("state path is UTF-8");
+    let out_str = out_dir.to_str().expect("out path is UTF-8");
+
+    let output = run_cli(&[
+        "triage",
+        "--fixture",
+        fixture_str,
+        "--state-dir",
+        state_str,
+        "--out",
+        out_str,
+        "--dry-run",
+    ]);
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    assert_eq!(
+        stdout.trim(),
+        format!("fetched 6 issue(s) from fixture {fixture_str}")
+    );
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert!(stderr.contains("dry-run performs no GitHub writes"));
+    assert!(
+        !temp.exists(),
+        "intake-only triage should not write state/out yet"
+    );
+}
+
+#[test]
+fn triage_defaults_to_bundled_fixture() {
+    let output = Command::new(env!("CARGO_BIN_EXE_night-shift"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["triage"])
+        .output()
+        .expect("night-shift binary runs");
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    assert_eq!(
+        stdout.trim(),
+        "fetched 6 issue(s) from fixture fixtures/issues.json"
+    );
+}
+
+#[test]
+fn triage_fixture_and_repo_are_mutually_exclusive() {
+    let output = run_cli(&[
+        "triage",
+        "--fixture",
+        "fixtures/issues.json",
+        "--repo",
+        "owner/name",
+    ]);
 
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
-    assert!(stderr.contains("unexpected argument 'extra'"));
+    assert!(stderr.contains("cannot be used with"));
 }
 
 #[test]
-fn parse_args_excludes_later_issue_commands() {
-    assert_eq!(parse_args(["--help"]), Ok(Action::Help));
-    assert_eq!(parse_args(["--version"]), Ok(Action::Version));
-    assert_eq!(parse_args(Vec::<String>::new()), Ok(Action::Help));
-    assert!(parse_args(["triage"]).is_err());
+fn triage_max_issues_limits_fetched_count() {
+    let fixture = fixture_path();
+    let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+
+    let output = run_cli(&["triage", "--fixture", fixture_str, "--max-issues", "2"]);
+
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    assert_eq!(
+        stdout.trim(),
+        format!("fetched 2 issue(s) from fixture {fixture_str}")
+    );
+}
+
+#[test]
+fn triage_since_filters_fixture_issues() {
+    let fixture = fixture_path();
+    let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+
+    let output = run_cli(&[
+        "triage",
+        "--fixture",
+        fixture_str,
+        "--since",
+        "2026-01-15T05:30:00Z",
+    ]);
+
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    assert_eq!(
+        stdout.trim(),
+        format!("fetched 3 issue(s) from fixture {fixture_str}")
+    );
+}
+
+#[test]
+fn triage_missing_fixture_exits_one_with_error() {
+    let missing = unique_temp_dir("missing").join("does-not-exist.json");
+    let missing_str = missing.to_str().expect("path is UTF-8");
+
+    let output = run_cli(&["triage", "--fixture", missing_str]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert!(stderr.starts_with("error: "));
+}
+
+#[test]
+fn triage_invalid_repo_exits_one_without_network() {
+    let output = run_cli(&["triage", "--repo", "not-a-valid-repo"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert!(stderr.starts_with("error: invalid repository"));
+}
+
+#[test]
+fn triage_invalid_since_exits_one() {
+    let fixture = fixture_path();
+    let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
+
+    let output = run_cli(&["triage", "--fixture", fixture_str, "--since", "yesterday"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert!(stderr.starts_with("error: invalid --since timestamp"));
 }
