@@ -255,3 +255,14 @@ See [`docs/QUALITY.md`](docs/QUALITY.md) for lint/doc/SonarQube status and
 - [x] 05. Native Rust checkpoints, restart/resume, and idempotent replay (external Omega adapter and Tirion build pending verified specs).
 - [ ] 06. Add tests, an interrupted-run demo, and a six-hour run log (watch harness, tests, and `docs/DEMOS.md` done; real six-hour run log pending).
 - [ ] 07. Add SonarQube checks, documentation, and demo evidence (local fmt/clippy/doc/test checks, CI workflow, docs, and fresh demo evidence done; SonarQube pending).
+
+## Contributing / Security
+
+- Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for prerequisites, offline test rules, and local checks.
+- Please follow our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+- To report a security vulnerability privately, see [`SECURITY.md`](SECURITY.md).
+- Release notes live in [`CHANGELOG.md`](CHANGELOG.md).
+
+## License
+
+Licensed under the MIT License. See [`LICENSE`](LICENSE) for details.
