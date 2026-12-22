@@ -6,7 +6,7 @@ dry-run mode so a human reviews any suggested changes.
 
 ## Current status
 
-Issues 01, 02, and 03 of [`PLAN.md`](PLAN.md) are implemented:
+Issues 01–04 of [`PLAN.md`](PLAN.md) are implemented:
 
 - Rust CLI built with `clap` (`--help`, `--version`, and `triage`)
 - Issue, classification, evidence, and duplicate-suggestion data models (`snake_case` JSON) with verbatim evidence validation
@@ -16,12 +16,14 @@ Issues 01, 02, and 03 of [`PLAN.md`](PLAN.md) are implemented:
 - Deterministic offline text normalization (markdown/URL stripping, stopword removal, light English suffix stemming; no external NLP crates)
 - Deterministic rule-based classification (`RuleClassifier`) with confidence bounded strictly below `1.0` and verbatim `title`/`body`/`labels` evidence citations
 - Deterministic duplicate suggestion detection using weighted Jaccard similarity (titles weighted higher than bodies) comparing each issue only against earlier issue numbers
+- Verification and routing (`src/verify.rs`) checking verbatim evidence, score bounds, policy thresholds, duplicate candidate validity, and closed-issue skipping
+- Deterministic morning report generation (`src/report.rs`) writing `report.md` and `report.json` to `--out` with no timestamps or random values
 - Unit and integration tests using a scripted fake HTTP transport (no network access in tests)
 
-Verification and morning reports, human-review routing, Omega
-checkpoints/restart-resume, and SonarQube checks are **not implemented yet**.
-`triage` prints the fetched summary, one line per issue sorted by number, and a
-final count summary; it does not write to `--state-dir` or `--out`.
+Omega checkpoints/restart-resume and SonarQube checks are **not implemented
+yet**. `triage` writes `report.md` and `report.json` to `--out` and prints a
+concise count summary plus both report paths; it does not write to
+`--state-dir` yet.
 
 ## Classification and duplicate suggestions
 
@@ -44,22 +46,53 @@ machine learning, embeddings, or an LLM:
 - **Duplicate suggestions (`src/duplicates.rs`)**: issues are sorted by ascending
   `number`, and each issue is compared only against strictly earlier issues
   (never itself or a later issue). Both `open` and `closed` issues may participate
-  at this stage; routing closed candidates is deferred to issue 04. Weighted
-  Jaccard similarity weights title terms at `2.0` and body-only terms at `1.0`,
-  emitting up to `3` suggestions per issue with similarity `>= 0.35`, sorted
-  normalized `shared_terms`, and verbatim evidence quotes from both issues.
+  at this stage; closed issues are skipped during verification (issue 04).
+  Weighted Jaccard similarity weights title terms at `2.0` and body-only terms
+  at `1.0`, emitting up to `3` suggestions per issue with similarity `>= 0.35`,
+  sorted normalized `shared_terms`, and verbatim evidence quotes from both
+  issues.
 
-Example `cargo run -- triage` output:
+## Verification, routing, and morning reports
+
+Issue 04 verifies analysis outputs before emitting reports:
+
+- **Evidence checks (`src/verify.rs`)**: every classification and duplicate
+  evidence citation must reference an existing issue and quote a non-empty
+  verbatim substring of the cited field (`title`, `body`, or an exact entry in
+  `labels`).
+- **Bounds and policy constants**:
+  - `MIN_CLASSIFICATION_CONFIDENCE = 0.6`: confidence must be finite in
+    `0.0..=1.0` and at least `0.6`.
+  - `MIN_DUPLICATE_SIMILARITY = 0.35` (matches `DUPLICATE_THRESHOLD`): duplicate
+    similarity must be finite in `0.0..=1.0` and at least `0.35`, referencing an
+    existing strictly earlier issue (`candidate_number < issue_number`), with
+    sorted unique `shared_terms` and verbatim evidence from both issues.
+  - Automatic suggestions require a non-`unknown` category and at least one
+    valid evidence citation.
+  - Invalid duplicate suggestions are dropped and add a human-review reason so
+    problems are never silently hidden.
+  - Closed issues (`state == "closed"`) are routed to `skipped_closed` with
+    reason `"issue is closed"` and excluded from suggestions and human review.
+- **Outputs (`src/report.rs`)**: `triage` creates `--out` (default
+  `.night-shift/out`) and writes two deterministic files containing no
+  wall-clock timestamps or random values:
+  - `report.md`: title, source metadata, summary counts, `Suggested`,
+    `Needs human review`, and `Skipped` sections with issue URLs and verbatim
+    evidence quotes, plus a dry-run footer.
+  - `report.json`: pretty-printed JSON (`schema_version: 1`, `source`,
+    `dry_run: true`, `summary`, `suggestions`, `needs_review`, `skipped`) sorted
+    by ascending issue number.
+- **Dry-run guarantee**: Night Shift only performs read-only intake and local
+  report generation. No GitHub writes are implemented or executed, even when
+  `--dry-run` is omitted, and every suggestion requires human approval.
+
+Example `cargo run -- triage --dry-run` output:
 
 ```text
 fetched 6 issue(s) from fixture fixtures/issues.json
-#101 bug confidence=0.83 evidence=4 duplicate_of=none
-#102 bug confidence=0.83 evidence=4 duplicate_of=#101 similarity=0.50
-#103 enhancement confidence=0.84 evidence=4 duplicate_of=none
-#104 documentation confidence=0.79 evidence=4 duplicate_of=none
-#105 unknown confidence=0.17 evidence=0 duplicate_of=none
-#106 performance confidence=0.78 evidence=3 duplicate_of=none
-classified 6 issue(s): bug=2 enhancement=1 documentation=1 performance=1 unknown=1; duplicate suggestions=1
+suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
+report markdown: .night-shift/out/report.md
+report json: .night-shift/out/report.json
 ```
 
 ## Quick start
@@ -125,12 +158,15 @@ and `html_url`. All data is fictional and safe to commit.
 │   ├── lib.rs               # Library entry point, analyze_issues, and CLI runner
 │   ├── main.rs              # Thin binary wrapper
 │   ├── model.rs             # Issue, Classification, Evidence, and DuplicateSuggestion models
-│   └── normalize.rs         # Markdown stripping, stopwords, stemming, and span helpers
+│   ├── normalize.rs         # Markdown stripping, stopwords, stemming, and span helpers
+│   ├── report.rs            # Deterministic Markdown and JSON morning report generator
+│   └── verify.rs            # Evidence/policy verification and human-review routing
 └── tests/
     ├── cli.rs               # CLI and end-to-end fixture triage tests
     ├── fixtures.rs          # Fixture JSON and schema checks
     ├── intake.rs            # Validation and mocked GitHub intake tests
-    └── triage.rs            # Fixture classification, evidence, duplicate, and JSON tests
+    ├── triage.rs            # Fixture classification, evidence, duplicate, and JSON tests
+    └── verify_report.rs     # Fixture verification, report structure, and determinism tests
 ```
 
 ## Roadmap
@@ -138,7 +174,7 @@ and `html_url`. All data is fictional and safe to commit.
 - [x] 01. Scaffold the Rust CLI, fixtures, and README.
 - [x] 02. Add read-only GitHub intake, pagination, rate limits, and fixture mode.
 - [x] 03. Produce structured classifications, confidence, evidence, and duplicate suggestions.
-- [ ] 04. Verify results and generate a morning report; route uncertain cases to human review.
+- [x] 04. Verify results and generate a morning report; route uncertain cases to human review.
 - [ ] 05. Integrate Omega checkpoints, restart/resume, and idempotent replay.
 - [ ] 06. Add tests, an interrupted-run demo, and a six-hour run log.
 - [ ] 07. Add SonarQube checks, documentation, and demo evidence.

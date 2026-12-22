@@ -4,8 +4,9 @@
 //! GitHub REST API (with pagination, conditional requests, and rate-limit
 //! reporting). Issue 03 adds deterministic text normalization, rule-based
 //! classification with confidence and verbatim evidence, and duplicate
-//! suggestion detection. Verification, morning reports, human-review routing,
-//! and checkpoint resume are planned for later issues.
+//! suggestion detection. Issue 04 adds evidence/policy verification,
+//! human-review routing, closed-issue skipping, and deterministic Markdown/JSON
+//! morning report generation. Checkpoint resume is planned for later issues.
 
 pub mod classify;
 pub mod cli;
@@ -14,6 +15,8 @@ pub mod error;
 pub mod intake;
 pub mod model;
 pub mod normalize;
+pub mod report;
+pub mod verify;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -27,11 +30,13 @@ use serde::{Deserialize, Serialize};
 use crate::classify::{Classifier, RuleClassifier};
 use crate::cli::{Cli, Command, TriageArgs, DEFAULT_FIXTURE_PATH};
 use crate::duplicates::suggest_duplicates;
-use crate::error::IntakeError;
+use crate::error::TriageError;
 use crate::intake::fixture::FixtureSource;
 use crate::intake::github::GitHubSource;
 use crate::intake::{FetchRequest, IssueSource};
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
+use crate::report::{write_reports, MorningReport};
+use crate::verify::verify_analyses;
 
 /// Binary name used in CLI output.
 pub const BIN_NAME: &str = "night-shift";
@@ -173,25 +178,18 @@ where
     }
 }
 
-fn execute_triage(args: &TriageArgs) -> Result<String, IntakeError> {
+fn execute_triage(args: &TriageArgs) -> Result<String, TriageError> {
     let request = FetchRequest {
         since: args.since.clone(),
         etag: None,
         max_issues: args.max_issues,
     };
 
-    let (fetched_line, issues) = if let Some(repo) = &args.repo {
+    let (source_label, issues) = if let Some(repo) = &args.repo {
         let token = std::env::var("GITHUB_TOKEN").ok();
         let source = GitHubSource::new(repo, token)?;
         let result = source.fetch(&request)?;
-        (
-            format!(
-                "fetched {} issue(s) from github {}",
-                result.issues.len(),
-                source.repo()
-            ),
-            result.issues,
-        )
+        (format!("github {}", source.repo()), result.issues)
     } else {
         let path = args
             .fixture
@@ -199,16 +197,23 @@ fn execute_triage(args: &TriageArgs) -> Result<String, IntakeError> {
             .unwrap_or_else(|| DEFAULT_FIXTURE_PATH.into());
         let source = FixtureSource::new(&path);
         let result = source.fetch(&request)?;
-        (
-            format!(
-                "fetched {} issue(s) from fixture {}",
-                result.issues.len(),
-                path.display()
-            ),
-            result.issues,
-        )
+        (format!("fixture {}", path.display()), result.issues)
     };
 
     let analyses = analyze_issues(&issues, &RuleClassifier::new());
-    Ok(format_analysis_report(&fetched_line, &analyses))
+    let verified = verify_analyses(&issues, &analyses);
+    let report = MorningReport::from_verified(&source_label, &verified);
+    let written = write_reports(&args.out, &report)?;
+
+    Ok(format!(
+        "fetched {} issue(s) from {}\nsuggested={} needs_review={} skipped={} duplicate_suggestions={}\nreport markdown: {}\nreport json: {}",
+        report.summary.issues_fetched,
+        source_label,
+        report.summary.suggested,
+        report.summary.needs_review,
+        report.summary.skipped,
+        report.summary.duplicate_suggestions,
+        written.markdown_path.display(),
+        written.json_path.display()
+    ))
 }
