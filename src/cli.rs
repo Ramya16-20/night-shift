@@ -6,9 +6,9 @@ use clap::{Parser, Subcommand};
 
 /// Default fixture path when neither `--fixture` nor `--repo` is provided.
 pub const DEFAULT_FIXTURE_PATH: &str = "fixtures/issues.json";
-/// Default directory for future runtime state files.
+/// Default directory for durable runtime state (`state.json`, `log.jsonl`).
 pub const DEFAULT_STATE_DIR: &str = ".night-shift";
-/// Default directory for future generated reports.
+/// Default directory for generated reports.
 pub const DEFAULT_OUT_DIR: &str = ".night-shift/out";
 
 /// Overnight issue triage CLI.
@@ -37,7 +37,7 @@ pub struct TriageArgs {
     #[arg(long, value_name = "OWNER/NAME", conflicts_with = "fixture")]
     pub repo: Option<String>,
 
-    /// Directory for runtime state.
+    /// Directory for durable checkpoint state (`state.json` and `log.jsonl`).
     #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
     pub state_dir: PathBuf,
 
@@ -56,4 +56,8 @@ pub struct TriageArgs {
     /// Only fetch issues updated at or after this RFC3339 timestamp.
     #[arg(long, value_name = "RFC3339")]
     pub since: Option<String>,
+
+    /// Demo/test-only fault injection: interrupt with exit code 75 after classifying N new issues.
+    #[arg(long, value_name = "N")]
+    pub fail_after: Option<usize>,
 }

@@ -59,6 +59,49 @@ pub fn suggest_duplicates(issues: &[Issue]) -> Vec<DuplicateSuggestion> {
     suggest_duplicates_with_threshold(issues, DUPLICATE_THRESHOLD, MAX_DUPLICATE_SUGGESTIONS)
 }
 
+/// Suggest duplicate relationships for a single issue against strictly earlier issues
+/// using [`DUPLICATE_THRESHOLD`] and [`MAX_DUPLICATE_SUGGESTIONS`].
+pub fn suggest_duplicates_for_issue(
+    issue: &Issue,
+    earlier_issues: &[&Issue],
+) -> Vec<DuplicateSuggestion> {
+    suggest_duplicates_for_issue_with_threshold(
+        issue,
+        earlier_issues,
+        DUPLICATE_THRESHOLD,
+        MAX_DUPLICATE_SUGGESTIONS,
+    )
+}
+
+/// Suggest duplicate relationships for a single issue using an explicit similarity
+/// threshold and per-issue cap.
+///
+/// Only candidates with `candidate.number < issue.number` are compared.
+pub fn suggest_duplicates_for_issue_with_threshold(
+    issue: &Issue,
+    earlier_issues: &[&Issue],
+    threshold: f64,
+    max_per_issue: usize,
+) -> Vec<DuplicateSuggestion> {
+    if earlier_issues.is_empty() || max_per_issue == 0 {
+        return Vec::new();
+    }
+
+    let issue_terms = weighted_terms(issue);
+    let earlier_terms: Vec<(&Issue, BTreeMap<String, f64>)> = earlier_issues
+        .iter()
+        .copied()
+        .filter(|cand| cand.number < issue.number)
+        .map(|cand| (cand, weighted_terms(cand)))
+        .collect();
+    let earlier_refs: Vec<(&Issue, &BTreeMap<String, f64>)> = earlier_terms
+        .iter()
+        .map(|(cand, terms)| (*cand, terms))
+        .collect();
+
+    suggestions_for_term_map(issue, &issue_terms, &earlier_refs, threshold, max_per_issue)
+}
+
 /// Suggest duplicate relationships using an explicit similarity threshold and per-issue cap.
 pub fn suggest_duplicates_with_threshold(
     issues: &[Issue],
@@ -78,47 +121,60 @@ pub fn suggest_duplicates_with_threshold(
     let mut all_suggestions = Vec::new();
 
     for (idx, issue) in ordered.iter().enumerate() {
-        let mut candidates_for_issue = Vec::new();
-
-        for cand_idx in 0..idx {
-            let candidate = ordered[cand_idx];
-            if candidate.number >= issue.number {
-                continue;
-            }
-
-            let (similarity, shared_terms) =
-                similarity_from_maps(&term_maps[idx], &term_maps[cand_idx]);
-
-            if shared_terms.is_empty() || similarity < threshold {
-                continue;
-            }
-
-            let evidence = collect_pair_evidence(issue, candidate, &shared_terms);
-            if !has_evidence_for(&evidence, issue.number)
-                || !has_evidence_for(&evidence, candidate.number)
-            {
-                continue;
-            }
-
-            candidates_for_issue.push(DuplicateSuggestion {
-                issue_number: issue.number,
-                candidate_number: candidate.number,
-                similarity,
-                shared_terms,
-                evidence,
-            });
-        }
-
-        candidates_for_issue.sort_by(|a, b| {
-            b.similarity
-                .total_cmp(&a.similarity)
-                .then_with(|| a.candidate_number.cmp(&b.candidate_number))
-        });
-        candidates_for_issue.truncate(max_per_issue);
+        let earlier: Vec<(&Issue, &BTreeMap<String, f64>)> = (0..idx)
+            .map(|cand_idx| (ordered[cand_idx], &term_maps[cand_idx]))
+            .collect();
+        let candidates_for_issue =
+            suggestions_for_term_map(issue, &term_maps[idx], &earlier, threshold, max_per_issue);
         all_suggestions.extend(candidates_for_issue);
     }
 
     all_suggestions
+}
+
+fn suggestions_for_term_map(
+    issue: &Issue,
+    issue_terms: &BTreeMap<String, f64>,
+    earlier: &[(&Issue, &BTreeMap<String, f64>)],
+    threshold: f64,
+    max_per_issue: usize,
+) -> Vec<DuplicateSuggestion> {
+    let mut candidates_for_issue = Vec::new();
+
+    for &(candidate, candidate_terms) in earlier {
+        if candidate.number >= issue.number {
+            continue;
+        }
+
+        let (similarity, shared_terms) = similarity_from_maps(issue_terms, candidate_terms);
+
+        if shared_terms.is_empty() || similarity < threshold {
+            continue;
+        }
+
+        let evidence = collect_pair_evidence(issue, candidate, &shared_terms);
+        if !has_evidence_for(&evidence, issue.number)
+            || !has_evidence_for(&evidence, candidate.number)
+        {
+            continue;
+        }
+
+        candidates_for_issue.push(DuplicateSuggestion {
+            issue_number: issue.number,
+            candidate_number: candidate.number,
+            similarity,
+            shared_terms,
+            evidence,
+        });
+    }
+
+    candidates_for_issue.sort_by(|a, b| {
+        b.similarity
+            .total_cmp(&a.similarity)
+            .then_with(|| a.candidate_number.cmp(&b.candidate_number))
+    });
+    candidates_for_issue.truncate(max_per_issue);
+    candidates_for_issue
 }
 
 fn weighted_terms(issue: &Issue) -> BTreeMap<String, f64> {

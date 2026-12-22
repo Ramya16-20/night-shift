@@ -6,7 +6,7 @@ dry-run mode so a human reviews any suggested changes.
 
 ## Current status
 
-Issues 01–04 of [`PLAN.md`](PLAN.md) are implemented:
+Issues 01–05 of [`PLAN.md`](PLAN.md) are implemented:
 
 - Rust CLI built with `clap` (`--help`, `--version`, and `triage`)
 - Issue, classification, evidence, and duplicate-suggestion data models (`snake_case` JSON) with verbatim evidence validation
@@ -18,12 +18,13 @@ Issues 01–04 of [`PLAN.md`](PLAN.md) are implemented:
 - Deterministic duplicate suggestion detection using weighted Jaccard similarity (titles weighted higher than bodies) comparing each issue only against earlier issue numbers
 - Verification and routing (`src/verify.rs`) checking verbatim evidence, score bounds, policy thresholds, duplicate candidate validity, and closed-issue skipping
 - Deterministic morning report generation (`src/report.rs`) writing `report.md` and `report.json` to `--out` with no timestamps or random values
+- Native Rust durable checkpoints (`state.json`), append-only run log (`log.jsonl`), explicit pipeline stages (`src/pipeline.rs`), restart/resume without duplicate work, idempotent replay, and demo/test `--fail-after` fault injection
 - Unit and integration tests using a scripted fake HTTP transport (no network access in tests)
 
-Omega checkpoints/restart-resume and SonarQube checks are **not implemented
-yet**. `triage` writes `report.md` and `report.json` to `--out` and prints a
-concise count summary plus both report paths; it does not write to
-`--state-dir` yet.
+An external Omega SDK adapter and Tirion build integration remain **pending**
+because no verified Omega SDK or Tirion specification is available in this
+environment (see [`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md)).
+SonarQube checks and issue 06's watch mode/demo artifacts come in later issues.
 
 ## Classification and duplicate suggestions
 
@@ -90,10 +91,64 @@ Example `cargo run -- triage --dry-run` output:
 
 ```text
 fetched 6 issue(s) from fixture fixtures/issues.json
+processed=6 reused=0 duplicates_recomputed=0
 suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
 report markdown: .night-shift/out/report.md
 report json: .night-shift/out/report.json
 ```
+
+## Checkpoints, resume, and idempotent replay
+
+Issue 05 persists durable native Rust checkpoints inside `--state-dir` (default
+`.night-shift`), creating the directory as needed:
+
+- **`state.json`**: atomic snapshot written via temporary file in the same
+  directory -> flush -> `sync_all` -> rename. Records:
+  - `schema_version` (`1`) and `pipeline_version` (`rules-v1/dup-weighted-jaccard-v1`)
+  - canonical `source` fingerprint (`fixture:<canonical path>` or `github:<owner>/<name>`)
+  - intake `cursor` (latest `updated_at`) and optional GitHub `etag`
+  - per-issue records keyed by issue number with `content_hash` (SHA-256 of
+    `number`, `title`, `body`, `state`, `author`, `labels`, `created_at`,
+    `updated_at`, `html_url`), `basis_hash` (SHA-256 of sorted earlier
+    `(number, content_hash)` pairs), stored `classification`, stored
+    `duplicate_suggestions`, and verified outcome (`status`, `reasons`,
+    `duplicates`)
+- **Compatibility validation**: loading an existing `state.json` with a
+  different `schema_version`, `pipeline_version`, or `source` fingerprint fails
+  with exit code `1` and instructs you to use a fresh `--state-dir` rather than
+  silently mixing incompatible state.
+- **Resume rules** (ascending issue number order):
+  - Same `content_hash` and same `basis_hash`: full reuse (zero classifier
+    calls, zero duplicate recomputation, no `issue_processed` log event).
+  - Same `content_hash` and changed `basis_hash` (an earlier issue was added or
+    modified): reuse stored classification, recompute duplicates and
+    verification.
+  - New issue or changed `content_hash`: recompute classification, duplicates,
+    and verification, and checkpoint immediately.
+  - Closed issues are recorded too so they are not re-evaluated on resume.
+- **Idempotent replay**: final `report.md` and `report.json` are always
+  regenerated from the current run's verified records (reused or recomputed).
+  Replaying identical inputs performs zero new classifier calls and produces
+  byte-identical reports.
+- **`log.jsonl`**: append-only JSON Lines log with Unix epoch `timestamp` and
+  `event` field:
+  - `run_started` — emitted at the start of every run
+  - `run_resumed` — emitted when an existing compatible `state.json` was loaded
+  - `issue_processed` — emitted only when an issue is classified or has its
+    duplicates recomputed (includes `number` and `classification_reused`)
+  - `checkpoint_saved` — emitted after each atomic snapshot save
+  - `run_interrupted` — emitted when `--fail-after` triggers early exit
+  - `run_completed` — emitted after final reports are written
+- **Interruption simulation (`--fail-after <N>`)**: demo/test-only fault
+  injection flag. Stops cleanly with exit code **`75`** after classifying and
+  checkpointing `N` new issues when additional issues remain to classify,
+  without writing final reports. Resume by rerunning the same command without
+  `--fail-after`. (If `N` is greater than or equal to the number of issues to
+  process, the run finishes normally with exit code `0`.)
+
+Exit codes: `0` on success (or `--help` / `--version`), `1` on runtime or state
+errors, `2` on CLI argument misuse, and `75` on simulated `--fail-after`
+interruption.
 
 ## Quick start
 
@@ -144,13 +199,15 @@ and `html_url`. All data is fictional and safe to commit.
 ├── .gitignore               # Build artifacts and local secret ignores
 ├── PLAN.md                  # Ordered implementation plan
 ├── Cargo.toml               # Rust package metadata and dependencies
+├── docs/
+│   └── OMEGA_INTEGRATION.md # Status of native checkpoints vs pending Omega/Tirion specs
 ├── fixtures/
 │   └── issues.json          # Synthetic offline issue fixture
 ├── src/
 │   ├── classify.rs          # Classifier trait and deterministic RuleClassifier
 │   ├── cli.rs               # clap CLI definition
 │   ├── duplicates.rs        # Deterministic weighted-Jaccard duplicate detection
-│   ├── error.rs             # Validation and intake error types
+│   ├── error.rs             # Validation, intake, state, and report error types
 │   ├── intake/
 │   │   ├── mod.rs           # IssueSource trait, FetchRequest/Result, RFC3339 helper
 │   │   ├── fixture.rs       # Offline JSON fixture source
@@ -159,9 +216,12 @@ and `html_url`. All data is fictional and safe to commit.
 │   ├── main.rs              # Thin binary wrapper
 │   ├── model.rs             # Issue, Classification, Evidence, and DuplicateSuggestion models
 │   ├── normalize.rs         # Markdown stripping, stopwords, stemming, and span helpers
+│   ├── pipeline.rs          # Explicit checkpointed stages (intake->classify->duplicates->verify->report)
 │   ├── report.rs            # Deterministic Markdown and JSON morning report generator
+│   ├── state.rs             # Atomic state.json snapshot, SHA-256 hashing, and log.jsonl writer
 │   └── verify.rs            # Evidence/policy verification and human-review routing
 └── tests/
+    ├── checkpoints.rs       # Counting-classifier resume, basis invalidation, and CLI replay tests
     ├── cli.rs               # CLI and end-to-end fixture triage tests
     ├── fixtures.rs          # Fixture JSON and schema checks
     ├── intake.rs            # Validation and mocked GitHub intake tests
@@ -175,6 +235,6 @@ and `html_url`. All data is fictional and safe to commit.
 - [x] 02. Add read-only GitHub intake, pagination, rate limits, and fixture mode.
 - [x] 03. Produce structured classifications, confidence, evidence, and duplicate suggestions.
 - [x] 04. Verify results and generate a morning report; route uncertain cases to human review.
-- [ ] 05. Integrate Omega checkpoints, restart/resume, and idempotent replay.
+- [x] 05. Native Rust checkpoints, restart/resume, and idempotent replay (external Omega adapter/Tirion build pending verified specs).
 - [ ] 06. Add tests, an interrupted-run demo, and a six-hour run log.
 - [ ] 07. Add SonarQube checks, documentation, and demo evidence.

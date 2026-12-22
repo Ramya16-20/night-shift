@@ -186,6 +186,123 @@ impl std::error::Error for ReportError {
     }
 }
 
+/// Error returned while loading, validating, or persisting checkpoint state and run logs.
+#[derive(Debug)]
+pub enum StateError {
+    /// Failed to create the state directory or read/write/sync/rename a state file.
+    Io { path: PathBuf, source: io::Error },
+    /// Failed to deserialize an existing `state.json` file.
+    Json {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    /// Failed to serialize a state snapshot or log event.
+    Serialize { source: serde_json::Error },
+    /// Existing `state.json` uses an unsupported `schema_version`.
+    IncompatibleSchemaVersion {
+        path: PathBuf,
+        found: u32,
+        expected: u32,
+    },
+    /// Existing `state.json` was produced by a different `pipeline_version`.
+    IncompatiblePipelineVersion {
+        path: PathBuf,
+        found: String,
+        expected: String,
+    },
+    /// Existing `state.json` belongs to a different source than the current run.
+    SourceMismatch {
+        path: PathBuf,
+        found: String,
+        expected: String,
+    },
+    /// Failed to parse a line from `log.jsonl`.
+    CorruptLog {
+        path: PathBuf,
+        line: usize,
+        message: String,
+    },
+}
+
+impl fmt::Display for StateError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, source } => {
+                write!(
+                    formatter,
+                    "state I/O error for '{}': {source}",
+                    path.display()
+                )
+            }
+            Self::Json { path, source } => {
+                write!(
+                    formatter,
+                    "failed to parse state file '{}': {source}; use a fresh --state-dir or restore a valid snapshot",
+                    path.display()
+                )
+            }
+            Self::Serialize { source } => {
+                write!(formatter, "failed to serialize state data: {source}")
+            }
+            Self::IncompatibleSchemaVersion {
+                path,
+                found,
+                expected,
+            } => {
+                write!(
+                    formatter,
+                    "incompatible state schema_version {found} in '{}' (expected {expected}); use a fresh --state-dir or keep the existing directory untouched",
+                    path.display()
+                )
+            }
+            Self::IncompatiblePipelineVersion {
+                path,
+                found,
+                expected,
+            } => {
+                write!(
+                    formatter,
+                    "incompatible state pipeline_version '{found}' in '{}' (expected '{expected}'); use a fresh --state-dir or keep the existing directory untouched",
+                    path.display()
+                )
+            }
+            Self::SourceMismatch {
+                path,
+                found,
+                expected,
+            } => {
+                write!(
+                    formatter,
+                    "state source mismatch in '{}': state belongs to '{found}', current run is '{expected}'; use a fresh --state-dir or keep the existing directory untouched",
+                    path.display()
+                )
+            }
+            Self::CorruptLog {
+                path,
+                line,
+                message,
+            } => {
+                write!(
+                    formatter,
+                    "corrupt run log '{}' at line {line}: {message}",
+                    path.display()
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for StateError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::Json { source, .. } => Some(source),
+            Self::Serialize { source } => Some(source),
+            _ => None,
+        }
+    }
+}
+
 /// Top-level error returned by the `triage` command.
 #[derive(Debug)]
 pub enum TriageError {
@@ -193,6 +310,8 @@ pub enum TriageError {
     Intake(IntakeError),
     /// Error while rendering or writing reports.
     Report(ReportError),
+    /// Error while loading, validating, or saving checkpoint state or run logs.
+    State(StateError),
 }
 
 impl fmt::Display for TriageError {
@@ -200,6 +319,7 @@ impl fmt::Display for TriageError {
         match self {
             Self::Intake(err) => fmt::Display::fmt(err, formatter),
             Self::Report(err) => fmt::Display::fmt(err, formatter),
+            Self::State(err) => fmt::Display::fmt(err, formatter),
         }
     }
 }
@@ -209,6 +329,7 @@ impl std::error::Error for TriageError {
         match self {
             Self::Intake(err) => Some(err),
             Self::Report(err) => Some(err),
+            Self::State(err) => Some(err),
         }
     }
 }
@@ -222,5 +343,11 @@ impl From<IntakeError> for TriageError {
 impl From<ReportError> for TriageError {
     fn from(value: ReportError) -> Self {
         Self::Report(value)
+    }
+}
+
+impl From<StateError> for TriageError {
+    fn from(value: StateError) -> Self {
+        Self::State(value)
     }
 }

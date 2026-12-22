@@ -4,6 +4,7 @@ use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use night_shift::report::{MorningReport, JSON_REPORT_FILE, MARKDOWN_REPORT_FILE};
+use night_shift::state::{LOG_FILE, STATE_FILE};
 
 struct TempDir {
     path: PathBuf,
@@ -152,32 +153,42 @@ fn triage_fixture_fetches_verifies_and_writes_reports_without_network() {
         "expected report.json at {}",
         json_path.display()
     );
-    assert!(!state_dir.exists(), "triage should not write state yet");
+    assert!(
+        state_dir.join(STATE_FILE).is_file(),
+        "expected state.json in {}",
+        state_dir.display()
+    );
+    assert!(
+        state_dir.join(LOG_FILE).is_file(),
+        "expected log.jsonl in {}",
+        state_dir.display()
+    );
 
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
         lines.len(),
-        4,
-        "expected fetched line + summary + 2 report path lines, got:\n{stdout}"
+        5,
+        "expected fetched line + processed/reused line + summary + 2 report path lines, got:\n{stdout}"
     );
     assert_eq!(
         lines[0],
         format!("fetched 6 issue(s) from fixture {fixture_str}")
     );
+    assert_eq!(lines[1], "processed=6 reused=0 duplicates_recomputed=0");
     assert_eq!(
-        lines[1],
+        lines[2],
         "suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1"
     );
     assert!(
-        lines[2].contains(md_path.to_str().expect("md path UTF-8")),
+        lines[3].contains(md_path.to_str().expect("md path UTF-8")),
         "stdout missing report.md path: {}",
-        lines[2]
+        lines[3]
     );
     assert!(
-        lines[3].contains(json_path.to_str().expect("json path UTF-8")),
+        lines[4].contains(json_path.to_str().expect("json path UTF-8")),
         "stdout missing report.json path: {}",
-        lines[3]
+        lines[4]
     );
 
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
@@ -198,10 +209,13 @@ fn triage_fixture_fetches_verifies_and_writes_reports_without_network() {
 #[test]
 fn triage_defaults_to_bundled_fixture() {
     let temp = TempDir::new("default-fixture");
-    let out_str = temp.path.to_str().expect("temp path is UTF-8");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    let state_str = state_dir.to_str().expect("state path is UTF-8");
+    let out_str = out_dir.to_str().expect("temp path is UTF-8");
     let output = Command::new(env!("CARGO_BIN_EXE_night-shift"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["triage", "--out", out_str])
+        .args(["triage", "--state-dir", state_str, "--out", out_str])
         .output()
         .expect("night-shift binary runs");
 
@@ -216,12 +230,15 @@ fn triage_defaults_to_bundled_fixture() {
         lines[0],
         "fetched 6 issue(s) from fixture fixtures/issues.json"
     );
+    assert_eq!(lines[1], "processed=6 reused=0 duplicates_recomputed=0");
     assert_eq!(
-        lines[1],
+        lines[2],
         "suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1"
     );
-    assert!(temp.path.join(MARKDOWN_REPORT_FILE).is_file());
-    assert!(temp.path.join(JSON_REPORT_FILE).is_file());
+    assert!(out_dir.join(MARKDOWN_REPORT_FILE).is_file());
+    assert!(out_dir.join(JSON_REPORT_FILE).is_file());
+    assert!(state_dir.join(STATE_FILE).is_file());
+    assert!(state_dir.join(LOG_FILE).is_file());
 }
 
 #[test]
@@ -244,7 +261,10 @@ fn triage_max_issues_limits_fetched_count() {
     let fixture = fixture_path();
     let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
     let temp = TempDir::new("max-issues");
-    let out_str = temp.path.to_str().expect("temp path is UTF-8");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    let state_str = state_dir.to_str().expect("state path is UTF-8");
+    let out_str = out_dir.to_str().expect("temp path is UTF-8");
 
     let output = run_cli(&[
         "triage",
@@ -252,6 +272,8 @@ fn triage_max_issues_limits_fetched_count() {
         fixture_str,
         "--max-issues",
         "2",
+        "--state-dir",
+        state_str,
         "--out",
         out_str,
     ]);
@@ -263,8 +285,9 @@ fn triage_max_issues_limits_fetched_count() {
         lines[0],
         format!("fetched 2 issue(s) from fixture {fixture_str}")
     );
+    assert_eq!(lines[1], "processed=2 reused=0 duplicates_recomputed=0");
     assert_eq!(
-        lines[1],
+        lines[2],
         "suggested=2 needs_review=0 skipped=0 duplicate_suggestions=1"
     );
 }
@@ -274,7 +297,10 @@ fn triage_since_filters_fixture_issues() {
     let fixture = fixture_path();
     let fixture_str = fixture.to_str().expect("fixture path is UTF-8");
     let temp = TempDir::new("since");
-    let out_str = temp.path.to_str().expect("temp path is UTF-8");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    let state_str = state_dir.to_str().expect("state path is UTF-8");
+    let out_str = out_dir.to_str().expect("temp path is UTF-8");
 
     let output = run_cli(&[
         "triage",
@@ -282,6 +308,8 @@ fn triage_since_filters_fixture_issues() {
         fixture_str,
         "--since",
         "2026-01-15T05:30:00Z",
+        "--state-dir",
+        state_str,
         "--out",
         out_str,
     ]);
@@ -293,8 +321,9 @@ fn triage_since_filters_fixture_issues() {
         lines[0],
         format!("fetched 3 issue(s) from fixture {fixture_str}")
     );
+    assert_eq!(lines[1], "processed=3 reused=0 duplicates_recomputed=0");
     assert_eq!(
-        lines[1],
+        lines[2],
         "suggested=1 needs_review=1 skipped=1 duplicate_suggestions=0"
     );
 }
