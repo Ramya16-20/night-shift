@@ -1,6 +1,7 @@
 //! Command-line definitions using clap.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
@@ -10,6 +11,8 @@ pub const DEFAULT_FIXTURE_PATH: &str = "fixtures/issues.json";
 pub const DEFAULT_STATE_DIR: &str = ".night-shift";
 /// Default directory for generated reports.
 pub const DEFAULT_OUT_DIR: &str = ".night-shift/out";
+/// Default polling interval in `--watch` mode.
+pub const DEFAULT_WATCH_INTERVAL: &str = "60s";
 
 /// Overnight issue triage CLI.
 #[derive(Debug, Parser)]
@@ -60,4 +63,149 @@ pub struct TriageArgs {
     /// Demo/test-only fault injection: interrupt with exit code 75 after classifying N new issues.
     #[arg(long, value_name = "N")]
     pub fail_after: Option<usize>,
+
+    /// Poll repeatedly until `--cycles`, `--duration`, or Ctrl+C.
+    #[arg(long)]
+    pub watch: bool,
+
+    /// Delay between watch cycles (e.g. `100ms`, `5s`, `15m`, `6h`, or plain seconds).
+    #[arg(
+        long,
+        value_name = "DURATION",
+        default_value = DEFAULT_WATCH_INTERVAL,
+        value_parser = parse_duration
+    )]
+    pub interval: Duration,
+
+    /// Optional total duration for `--watch` mode (e.g. `500ms`, `30s`, `15m`, `6h`).
+    #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
+    pub duration: Option<Duration>,
+
+    /// Optional maximum number of iterations for `--watch` mode (must be >= 1).
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub cycles: Option<usize>,
+}
+
+/// Parse a positive duration string accepting `ms`, `s`, `m`, `h`, or plain seconds.
+///
+/// Rejects empty, negative, fractional, unknown-unit, overflowing, and zero values.
+pub fn parse_duration(input: &str) -> Result<Duration, String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(
+            "duration cannot be empty (expected e.g. 100ms, 5s, 15m, 6h, or plain seconds)"
+                .to_string(),
+        );
+    }
+
+    let (digits, unit) = if let Some(prefix) = trimmed.strip_suffix("ms") {
+        (prefix, "ms")
+    } else if let Some(prefix) = trimmed.strip_suffix('s') {
+        (prefix, "s")
+    } else if let Some(prefix) = trimmed.strip_suffix('m') {
+        (prefix, "m")
+    } else if let Some(prefix) = trimmed.strip_suffix('h') {
+        (prefix, "h")
+    } else {
+        (trimmed, "s")
+    };
+
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!(
+            "invalid duration '{input}': expected positive integer with optional unit (ms, s, m, h)"
+        ));
+    }
+
+    let value: u64 = digits
+        .parse()
+        .map_err(|_| format!("invalid duration '{input}': value is out of range"))?;
+
+    if value == 0 {
+        return Err(format!(
+            "invalid duration '{input}': duration must be greater than zero"
+        ));
+    }
+
+    let duration = match unit {
+        "ms" => Duration::from_millis(value),
+        "s" => Duration::from_secs(value),
+        "m" => value
+            .checked_mul(60)
+            .map(Duration::from_secs)
+            .ok_or_else(|| format!("invalid duration '{input}': value overflows"))?,
+        "h" => value
+            .checked_mul(3600)
+            .map(Duration::from_secs)
+            .ok_or_else(|| format!("invalid duration '{input}': value overflows"))?,
+        _ => unreachable!("unit is restricted above"),
+    };
+
+    Ok(duration)
+}
+
+/// Parse a strictly positive `usize` value (used for `--cycles`).
+pub fn parse_nonzero_usize(input: &str) -> Result<usize, String> {
+    let value: usize = input
+        .trim()
+        .parse()
+        .map_err(|_| format!("invalid cycle count '{input}': expected integer >= 1"))?;
+    if value == 0 {
+        return Err("cycle count must be greater than zero".to_string());
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_duration_accepts_supported_units_and_plain_seconds() {
+        assert_eq!(parse_duration("100ms").unwrap(), Duration::from_millis(100));
+        assert_eq!(parse_duration("1ms").unwrap(), Duration::from_millis(1));
+        assert_eq!(parse_duration("5s").unwrap(), Duration::from_secs(5));
+        assert_eq!(parse_duration("15m").unwrap(), Duration::from_secs(15 * 60));
+        assert_eq!(parse_duration("6h").unwrap(), Duration::from_secs(6 * 3600));
+        assert_eq!(parse_duration("45").unwrap(), Duration::from_secs(45));
+        assert_eq!(parse_duration(" 10s ").unwrap(), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn parse_duration_rejects_zero_and_invalid_values() {
+        for bad in [
+            "",
+            "   ",
+            "0",
+            "0ms",
+            "0s",
+            "0m",
+            "0h",
+            "ms",
+            "s",
+            "-5s",
+            "+5s",
+            "1.5s",
+            "5d",
+            "5sec",
+            "5 s",
+            "abc",
+            "999999999999999999999h",
+            "99999999999999999999ms",
+        ] {
+            let err = parse_duration(bad).expect_err(&format!("expected '{bad}' to fail"));
+            assert!(!err.is_empty());
+        }
+    }
+
+    #[test]
+    fn parse_nonzero_usize_rejects_zero_and_invalid_values() {
+        assert_eq!(parse_nonzero_usize("1").unwrap(), 1);
+        assert_eq!(parse_nonzero_usize("25").unwrap(), 25);
+        for bad in ["0", "-1", "", "abc", "2.5"] {
+            assert!(
+                parse_nonzero_usize(bad).is_err(),
+                "expected '{bad}' to fail"
+            );
+        }
+    }
 }

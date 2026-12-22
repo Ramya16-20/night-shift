@@ -8,6 +8,10 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::classify::Classifier;
 use crate::duplicates::suggest_duplicates_for_issue;
@@ -24,6 +28,15 @@ use crate::IssueAnalysis;
 
 /// Exit code returned when a run stops early due to `--fail-after`.
 pub const INTERRUPT_EXIT_CODE: u8 = 75;
+
+/// Default wait duration when a rate-limit response omits `Retry-After` and `X-RateLimit-Reset`.
+pub const DEFAULT_RATE_LIMIT_FALLBACK_WAIT: Duration = Duration::from_secs(60);
+
+/// Maximum duration for any single rate-limit sleep in watch mode.
+pub const MAX_RATE_LIMIT_WAIT: Duration = Duration::from_secs(15 * 60);
+
+/// Sleep slice used by [`SystemClock`] so cooperative stop flags are observed promptly.
+const SYSTEM_SLEEP_SLICE: Duration = Duration::from_millis(200);
 
 /// Runtime configuration for a checkpointed triage run.
 #[derive(Debug, Clone)]
@@ -63,6 +76,161 @@ pub enum PipelineOutcome {
     /// Run stopped early due to `--fail-after` after checkpointing completed work.
     /// Final reports were intentionally not written.
     Interrupted { stats: RunStats, reason: String },
+}
+
+/// Configuration for [`run_watch`] / [`run_watch_with_clock`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchConfig {
+    /// Delay between completed cycles.
+    pub interval: Duration,
+    /// Optional total duration bound for the watch session.
+    pub duration: Option<Duration>,
+    /// Optional maximum number of completed cycles.
+    pub cycles: Option<usize>,
+    /// Fallback wait when a rate-limit error does not specify a retry duration.
+    pub rate_limit_fallback_wait: Duration,
+    /// Upper bound on any single rate-limit sleep.
+    pub max_rate_limit_wait: Duration,
+}
+
+impl WatchConfig {
+    /// Build a watch configuration with default rate-limit retry bounds.
+    pub fn new(interval: Duration, duration: Option<Duration>, cycles: Option<usize>) -> Self {
+        Self {
+            interval,
+            duration,
+            cycles,
+            rate_limit_fallback_wait: DEFAULT_RATE_LIMIT_FALLBACK_WAIT,
+            max_rate_limit_wait: MAX_RATE_LIMIT_WAIT,
+        }
+    }
+}
+
+/// Reason a watch loop terminated normally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchStopReason {
+    /// Reached the configured `--cycles` bound.
+    CyclesCompleted,
+    /// Reached or exceeded the configured `--duration` bound.
+    DurationReached,
+    /// Cooperative stop signal (e.g. Ctrl+C) requested shutdown.
+    Cancelled,
+}
+
+impl WatchStopReason {
+    /// Short human-readable description for summaries.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CyclesCompleted => "cycles_completed",
+            Self::DurationReached => "duration_reached",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Aggregate statistics across a watch session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WatchStats {
+    pub cycles_completed: usize,
+    pub total_processed: usize,
+    pub total_reused: usize,
+    pub total_duplicates_recomputed: usize,
+    pub rate_limit_retries: usize,
+    pub last_issues_fetched: usize,
+    pub last_suggested: usize,
+    pub last_needs_review: usize,
+    pub last_skipped: usize,
+    pub last_duplicate_suggestions: usize,
+    pub elapsed: Duration,
+}
+
+/// Result of executing a watch session.
+#[derive(Debug, Clone)]
+pub enum WatchOutcome {
+    /// Watch loop stopped cleanly due to `--cycles`, `--duration`, or cancellation.
+    Completed {
+        reason: WatchStopReason,
+        stats: WatchStats,
+        last_report: Option<MorningReport>,
+        last_written: Option<WrittenReports>,
+    },
+    /// A cycle stopped early due to `--fail-after` after checkpointing completed work.
+    Interrupted {
+        cycle: usize,
+        stats: RunStats,
+        watch_stats: WatchStats,
+        reason: String,
+    },
+}
+
+/// Monotonic clock and sleep abstraction for deterministic watch-loop testing.
+pub trait WatchClock {
+    /// Return monotonic elapsed duration from an arbitrary origin.
+    fn now(&self) -> Duration;
+
+    /// Sleep for `duration`, returning `true` if interrupted early by a stop request.
+    fn sleep(&mut self, duration: Duration) -> bool;
+
+    /// Return `true` if a cooperative stop signal was requested.
+    fn should_stop(&self) -> bool {
+        false
+    }
+}
+
+/// Production [`WatchClock`] backed by [`Instant`] and [`thread::sleep`].
+#[derive(Debug, Clone)]
+pub struct SystemClock {
+    origin: Instant,
+    stop_flag: Option<Arc<AtomicBool>>,
+}
+
+impl SystemClock {
+    /// Create a system clock with no external stop flag.
+    pub fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+            stop_flag: None,
+        }
+    }
+
+    /// Create a system clock that checks `stop_flag` during loops and sleeps.
+    pub fn with_stop_flag(stop_flag: Arc<AtomicBool>) -> Self {
+        Self {
+            origin: Instant::now(),
+            stop_flag: Some(stop_flag),
+        }
+    }
+}
+
+impl Default for SystemClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WatchClock for SystemClock {
+    fn now(&self) -> Duration {
+        self.origin.elapsed()
+    }
+
+    fn sleep(&mut self, duration: Duration) -> bool {
+        let mut remaining = duration;
+        while !remaining.is_zero() {
+            if self.should_stop() {
+                return true;
+            }
+            let slice = remaining.min(SYSTEM_SLEEP_SLICE);
+            thread::sleep(slice);
+            remaining = remaining.saturating_sub(slice);
+        }
+        self.should_stop()
+    }
+
+    fn should_stop(&self) -> bool {
+        self.stop_flag
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
 }
 
 /// Stage 1: Fetch normalized issues from the configured read-only source.
@@ -196,6 +364,7 @@ pub fn run_pipeline<C: Classifier + ?Sized>(
                     classification: record.classification,
                     duplicate_suggestions,
                     verified: VerifiedOutcome::from_verified(&verified),
+                    issue: Some(issue.clone()),
                 };
                 snapshot.issues.insert(issue.number, updated_record);
                 store.save_snapshot(&snapshot)?;
@@ -247,6 +416,7 @@ pub fn run_pipeline<C: Classifier + ?Sized>(
                     classification,
                     duplicate_suggestions,
                     verified: VerifiedOutcome::from_verified(&verified),
+                    issue: Some(issue.clone()),
                 };
                 snapshot.issues.insert(issue.number, new_record);
                 processed += 1;
@@ -288,4 +458,780 @@ pub fn run_pipeline<C: Classifier + ?Sized>(
         report,
         written,
     })
+}
+
+/// Run the checkpointed triage pipeline repeatedly using [`SystemClock`].
+pub fn run_watch<C: Classifier + ?Sized>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    base_request: &FetchRequest,
+    watch: &WatchConfig,
+    classifier: &C,
+) -> Result<WatchOutcome, TriageError> {
+    let mut clock = SystemClock::new();
+    run_watch_with_clock(config, source, base_request, watch, classifier, &mut clock)
+}
+
+/// Run the checkpointed triage pipeline repeatedly using a caller-supplied [`WatchClock`].
+///
+/// Each cycle reloads the persisted `cursor` (used as `since`) and `etag` from
+/// `state.json`, merges returned issues into the known issue map so incremental
+/// cursor queries and HTTP 304 responses never drop previously seen issues from
+/// reports or duplicate checks, runs the checkpointed pipeline, and appends
+/// `cycle_started` / `cycle_completed` events to `log.jsonl`.
+///
+/// Rate-limit errors from intake are logged as `rate_limited` events, slept for
+/// at most `max_rate_limit_wait` and the remaining `--duration`, and retried.
+pub fn run_watch_with_clock<C: Classifier + ?Sized, K: WatchClock + ?Sized>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    base_request: &FetchRequest,
+    watch: &WatchConfig,
+    classifier: &C,
+    clock: &mut K,
+) -> Result<WatchOutcome, TriageError> {
+    let store = StateStore::new(config.state_dir);
+    let started = clock.now();
+    let mut known_issues: BTreeMap<u64, Issue> = BTreeMap::new();
+    let mut seed_loaded = false;
+    let mut watch_stats = WatchStats::default();
+    let mut last_report: Option<MorningReport> = None;
+    let mut last_written: Option<WrittenReports> = None;
+    let mut cycle = 0usize;
+
+    let stop_reason = loop {
+        if clock.should_stop() {
+            break WatchStopReason::Cancelled;
+        }
+        if let Some(limit) = watch.cycles {
+            if watch_stats.cycles_completed >= limit {
+                break WatchStopReason::CyclesCompleted;
+            }
+        }
+        if let Some(total_duration) = watch.duration {
+            if watch_stats.cycles_completed > 0
+                && clock.now().saturating_sub(started) >= total_duration
+            {
+                break WatchStopReason::DurationReached;
+            }
+        }
+
+        cycle += 1;
+        let existing_snapshot = store.load_if_exists(config.source_fingerprint)?;
+        let can_use_cursor = if let Some(snapshot) = existing_snapshot.as_ref() {
+            if !seed_loaded {
+                for (&number, record) in &snapshot.issues {
+                    if let Some(issue) = &record.issue {
+                        known_issues.insert(number, issue.clone());
+                    }
+                }
+                seed_loaded = true;
+            }
+            // Only narrow with persisted cursor when every stored record retains its issue
+            // payload, otherwise a legacy state file would drop earlier issues from reports.
+            snapshot
+                .issues
+                .values()
+                .all(|record| record.issue.is_some())
+        } else {
+            seed_loaded = true;
+            false
+        };
+
+        let persisted_cursor = existing_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.cursor.clone());
+        let persisted_etag = existing_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.etag.clone());
+
+        let cycle_request = FetchRequest {
+            since: if can_use_cursor {
+                persisted_cursor
+                    .clone()
+                    .or_else(|| base_request.since.clone())
+            } else {
+                base_request.since.clone()
+            },
+            etag: if can_use_cursor {
+                persisted_etag.clone()
+            } else {
+                base_request.etag.clone()
+            },
+            max_issues: base_request.max_issues,
+        };
+
+        store.append_log(&LogEvent::cycle_started(cycle, config.source_fingerprint))?;
+
+        let fetch_result = loop {
+            match stage_intake(source, &cycle_request) {
+                Ok(result) => break Some(result),
+                Err(IntakeError::RateLimited {
+                    status,
+                    wait,
+                    message,
+                    ..
+                }) => {
+                    let requested = wait.unwrap_or(watch.rate_limit_fallback_wait);
+                    let mut capped = false;
+                    let mut effective = if requested > watch.max_rate_limit_wait {
+                        capped = true;
+                        watch.max_rate_limit_wait
+                    } else {
+                        requested
+                    };
+
+                    let mut out_of_time = false;
+                    if let Some(total_duration) = watch.duration {
+                        let elapsed = clock.now().saturating_sub(started);
+                        let remaining = total_duration.saturating_sub(elapsed);
+                        if remaining.is_zero() {
+                            effective = Duration::ZERO;
+                            capped = true;
+                            out_of_time = true;
+                        } else if effective > remaining {
+                            effective = remaining;
+                            capped = true;
+                        }
+                    }
+
+                    store.append_log(&LogEvent::rate_limited(
+                        cycle,
+                        status,
+                        wait.map(duration_to_ms_u64),
+                        duration_to_ms_u64(effective),
+                        capped,
+                        message,
+                    ))?;
+
+                    if out_of_time {
+                        break None;
+                    }
+
+                    watch_stats.rate_limit_retries += 1;
+                    if clock.sleep(effective) {
+                        watch_stats.elapsed = clock.now().saturating_sub(started);
+                        return Ok(WatchOutcome::Completed {
+                            reason: WatchStopReason::Cancelled,
+                            stats: watch_stats,
+                            last_report,
+                            last_written,
+                        });
+                    }
+                    if let Some(total_duration) = watch.duration {
+                        if clock.now().saturating_sub(started) >= total_duration {
+                            break None;
+                        }
+                    }
+                }
+                Err(err) => return Err(TriageError::Intake(err)),
+            }
+        };
+
+        let Some(fetch_result) = fetch_result else {
+            break WatchStopReason::DurationReached;
+        };
+
+        if !fetch_result.not_modified {
+            for issue in &fetch_result.issues {
+                known_issues.insert(issue.number, issue.clone());
+            }
+        }
+
+        let merged_fetch = FetchResult {
+            issues: known_issues.values().cloned().collect(),
+            cursor: fetch_result.cursor.clone().or(persisted_cursor),
+            etag: fetch_result.etag.clone().or(persisted_etag),
+            not_modified: fetch_result.not_modified,
+        };
+
+        match run_pipeline(config, &merged_fetch, classifier)? {
+            PipelineOutcome::Completed {
+                stats,
+                report,
+                written,
+            } => {
+                watch_stats.cycles_completed += 1;
+                watch_stats.total_processed += stats.processed;
+                watch_stats.total_reused += stats.reused;
+                watch_stats.total_duplicates_recomputed += stats.duplicates_recomputed;
+                watch_stats.last_issues_fetched = report.summary.issues_fetched;
+                watch_stats.last_suggested = report.summary.suggested;
+                watch_stats.last_needs_review = report.summary.needs_review;
+                watch_stats.last_skipped = report.summary.skipped;
+                watch_stats.last_duplicate_suggestions = report.summary.duplicate_suggestions;
+
+                store.append_log(&LogEvent::cycle_completed(
+                    cycle,
+                    stats.issues_fetched,
+                    stats.processed,
+                    stats.reused,
+                    stats.duplicates_recomputed,
+                    fetch_result.not_modified,
+                ))?;
+
+                last_report = Some(report);
+                last_written = Some(written);
+            }
+            PipelineOutcome::Interrupted { stats, reason } => {
+                watch_stats.elapsed = clock.now().saturating_sub(started);
+                return Ok(WatchOutcome::Interrupted {
+                    cycle,
+                    stats,
+                    watch_stats,
+                    reason,
+                });
+            }
+        }
+
+        if let Some(limit) = watch.cycles {
+            if watch_stats.cycles_completed >= limit {
+                break WatchStopReason::CyclesCompleted;
+            }
+        }
+        if clock.should_stop() {
+            break WatchStopReason::Cancelled;
+        }
+        if let Some(total_duration) = watch.duration {
+            let elapsed = clock.now().saturating_sub(started);
+            let remaining = total_duration.saturating_sub(elapsed);
+            if remaining <= watch.interval {
+                break WatchStopReason::DurationReached;
+            }
+        }
+
+        if clock.sleep(watch.interval) {
+            break WatchStopReason::Cancelled;
+        }
+    };
+
+    watch_stats.elapsed = clock.now().saturating_sub(started);
+    Ok(WatchOutcome::Completed {
+        reason: stop_reason,
+        stats: watch_stats,
+        last_report,
+        last_written,
+    })
+}
+
+fn duration_to_ms_u64(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use crate::classify::RuleClassifier;
+    use crate::intake::fixture::FixtureSource;
+    use crate::state::STATE_FILE;
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock ok")
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "night-shift-pipeline-test-{label}-{}-{nanos}-{seq}",
+                std::process::id()
+            ));
+            Self { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    struct FakeClock {
+        now: Duration,
+        sleeps: Vec<Duration>,
+        stop_after_sleeps: Option<usize>,
+        stopped: bool,
+    }
+
+    impl FakeClock {
+        fn new() -> Self {
+            Self {
+                now: Duration::ZERO,
+                sleeps: Vec::new(),
+                stop_after_sleeps: None,
+                stopped: false,
+            }
+        }
+    }
+
+    impl WatchClock for FakeClock {
+        fn now(&self) -> Duration {
+            self.now
+        }
+
+        fn sleep(&mut self, duration: Duration) -> bool {
+            self.sleeps.push(duration);
+            self.now += duration;
+            if let Some(limit) = self.stop_after_sleeps {
+                if self.sleeps.len() >= limit {
+                    self.stopped = true;
+                    return true;
+                }
+            }
+            false
+        }
+
+        fn should_stop(&self) -> bool {
+            self.stopped
+        }
+    }
+
+    struct ScriptedSource {
+        responses: RefCell<VecDeque<Result<FetchResult, IntakeError>>>,
+        requests: RefCell<Vec<FetchRequest>>,
+    }
+
+    impl ScriptedSource {
+        fn new(responses: Vec<Result<FetchResult, IntakeError>>) -> Self {
+            Self {
+                responses: RefCell::new(responses.into()),
+                requests: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn requests(&self) -> Vec<FetchRequest> {
+            self.requests.borrow().clone()
+        }
+    }
+
+    impl IssueSource for ScriptedSource {
+        fn fetch(&self, request: &FetchRequest) -> Result<FetchResult, IntakeError> {
+            self.requests.borrow_mut().push(request.clone());
+            self.responses
+                .borrow_mut()
+                .pop_front()
+                .expect("scripted source has a response")
+        }
+    }
+
+    fn sample_issue(number: u64, title: &str, updated_at: &str) -> Issue {
+        Issue {
+            number,
+            title: title.to_string(),
+            body: "Crash happens when saving report.".to_string(),
+            state: "open".to_string(),
+            author: "tester".to_string(),
+            labels: vec!["bug".to_string()],
+            created_at: "2026-01-15T01:00:00Z".to_string(),
+            updated_at: updated_at.to_string(),
+            comments: 0,
+            html_url: format!("https://github.com/example/repo/issues/{number}"),
+        }
+    }
+
+    #[test]
+    fn watch_stops_after_configured_cycles_without_trailing_sleep() {
+        let temp = TempDir::new("watch-cycles");
+        let state_dir = temp.path.join("state");
+        let out_dir = temp.path.join("out");
+        let config = PipelineConfig {
+            source_label: "scripted example/repo",
+            source_fingerprint: "github:example/repo",
+            state_dir: &state_dir,
+            out_dir: &out_dir,
+            fail_after: None,
+        };
+        let watch = WatchConfig::new(Duration::from_secs(30), None, Some(2));
+        let source = ScriptedSource::new(vec![
+            Ok(FetchResult {
+                issues: vec![sample_issue(1, "Crash on save", "2026-01-15T02:00:00Z")],
+                cursor: Some("2026-01-15T02:00:00Z".to_string()),
+                etag: Some("\"etag-1\"".to_string()),
+                not_modified: false,
+            }),
+            Ok(FetchResult {
+                issues: Vec::new(),
+                cursor: Some("2026-01-15T02:00:00Z".to_string()),
+                etag: Some("\"etag-1\"".to_string()),
+                not_modified: true,
+            }),
+        ]);
+        let mut clock = FakeClock::new();
+
+        let outcome = run_watch_with_clock(
+            &config,
+            &source,
+            &FetchRequest::default(),
+            &watch,
+            &RuleClassifier::new(),
+            &mut clock,
+        )
+        .expect("watch succeeds");
+
+        match outcome {
+            WatchOutcome::Completed { reason, stats, .. } => {
+                assert_eq!(reason, WatchStopReason::CyclesCompleted);
+                assert_eq!(stats.cycles_completed, 2);
+                assert_eq!(stats.total_processed, 1);
+                assert_eq!(stats.total_reused, 1);
+                assert_eq!(stats.last_issues_fetched, 1);
+                assert_eq!(stats.elapsed, Duration::from_secs(30));
+            }
+            WatchOutcome::Interrupted { .. } => panic!("expected completion"),
+        }
+
+        // Only one sleep between cycle 1 and cycle 2; no trailing sleep after cycle 2.
+        assert_eq!(clock.sleeps, vec![Duration::from_secs(30)]);
+
+        // Cycle 2 must send persisted cursor and ETag from state.json.
+        let reqs = source.requests();
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[0].since, None);
+        assert_eq!(reqs[0].etag, None);
+        assert_eq!(reqs[1].since.as_deref(), Some("2026-01-15T02:00:00Z"));
+        assert_eq!(reqs[1].etag.as_deref(), Some("\"etag-1\""));
+    }
+
+    #[test]
+    fn watch_stops_when_duration_bound_is_reached() {
+        let temp = TempDir::new("watch-duration");
+        let state_dir = temp.path.join("state");
+        let out_dir = temp.path.join("out");
+        let config = PipelineConfig {
+            source_label: "scripted example/repo",
+            source_fingerprint: "github:example/repo",
+            state_dir: &state_dir,
+            out_dir: &out_dir,
+            fail_after: None,
+        };
+        let watch = WatchConfig::new(
+            Duration::from_secs(40),
+            Some(Duration::from_secs(100)),
+            None,
+        );
+        let source = ScriptedSource::new(vec![
+            Ok(FetchResult {
+                issues: vec![sample_issue(1, "Crash 1", "2026-01-15T02:00:00Z")],
+                cursor: Some("2026-01-15T02:00:00Z".to_string()),
+                etag: None,
+                not_modified: false,
+            }),
+            Ok(FetchResult {
+                issues: Vec::new(),
+                cursor: Some("2026-01-15T02:00:00Z".to_string()),
+                etag: None,
+                not_modified: true,
+            }),
+            Ok(FetchResult {
+                issues: Vec::new(),
+                cursor: Some("2026-01-15T02:00:00Z".to_string()),
+                etag: None,
+                not_modified: true,
+            }),
+        ]);
+        let mut clock = FakeClock::new();
+
+        let outcome = run_watch_with_clock(
+            &config,
+            &source,
+            &FetchRequest::default(),
+            &watch,
+            &RuleClassifier::new(),
+            &mut clock,
+        )
+        .expect("watch succeeds");
+
+        match outcome {
+            WatchOutcome::Completed { reason, stats, .. } => {
+                assert_eq!(reason, WatchStopReason::DurationReached);
+                // Runs at t=0s, t=40s, t=80s; stops before sleeping past 100s.
+                assert_eq!(stats.cycles_completed, 3);
+                assert_eq!(stats.total_processed, 1);
+                assert_eq!(stats.total_reused, 2);
+                assert_eq!(stats.elapsed, Duration::from_secs(80));
+            }
+            WatchOutcome::Interrupted { .. } => panic!("expected completion"),
+        }
+        assert_eq!(
+            clock.sleeps,
+            vec![Duration::from_secs(40), Duration::from_secs(40)]
+        );
+    }
+
+    #[test]
+    fn watch_retries_after_rate_limit_and_logs_wait() {
+        let temp = TempDir::new("watch-ratelimit");
+        let state_dir = temp.path.join("state");
+        let out_dir = temp.path.join("out");
+        let config = PipelineConfig {
+            source_label: "scripted example/repo",
+            source_fingerprint: "github:example/repo",
+            state_dir: &state_dir,
+            out_dir: &out_dir,
+            fail_after: None,
+        };
+        let watch = WatchConfig::new(
+            Duration::from_secs(60),
+            Some(Duration::from_secs(120)),
+            Some(1),
+        );
+        let source = ScriptedSource::new(vec![
+            Err(IntakeError::RateLimited {
+                status: 429,
+                wait: Some(Duration::from_secs(30)),
+                retry_after_secs: Some(30),
+                reset_at_epoch: None,
+                message: "secondary rate limit".to_string(),
+            }),
+            Ok(FetchResult {
+                issues: vec![sample_issue(
+                    10,
+                    "Crash after retry",
+                    "2026-01-15T03:00:00Z",
+                )],
+                cursor: Some("2026-01-15T03:00:00Z".to_string()),
+                etag: None,
+                not_modified: false,
+            }),
+        ]);
+        let mut clock = FakeClock::new();
+
+        let outcome = run_watch_with_clock(
+            &config,
+            &source,
+            &FetchRequest::default(),
+            &watch,
+            &RuleClassifier::new(),
+            &mut clock,
+        )
+        .expect("watch recovers from rate limit");
+
+        match outcome {
+            WatchOutcome::Completed { reason, stats, .. } => {
+                assert_eq!(reason, WatchStopReason::CyclesCompleted);
+                assert_eq!(stats.cycles_completed, 1);
+                assert_eq!(stats.rate_limit_retries, 1);
+                assert_eq!(stats.total_processed, 1);
+                assert_eq!(stats.elapsed, Duration::from_secs(30));
+            }
+            WatchOutcome::Interrupted { .. } => panic!("expected completion"),
+        }
+        assert_eq!(clock.sleeps, vec![Duration::from_secs(30)]);
+
+        let events = StateStore::new(&state_dir).read_log().expect("read log");
+        let rate_event = events
+            .iter()
+            .find(|ev| matches!(ev, LogEvent::RateLimited { .. }))
+            .expect("rate_limited event logged");
+        assert!(matches!(
+            rate_event,
+            LogEvent::RateLimited {
+                cycle: 1,
+                status: 429,
+                requested_wait_ms: Some(30_000),
+                wait_ms: 30_000,
+                capped: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn watch_caps_rate_limit_wait_by_max_and_remaining_duration() {
+        // Case 1: No duration limit, server requests 2h -> capped to MAX_RATE_LIMIT_WAIT (15m).
+        let temp_cap = TempDir::new("watch-rl-cap");
+        let state_cap = temp_cap.path.join("state");
+        let out_cap = temp_cap.path.join("out");
+        let config_cap = PipelineConfig {
+            source_label: "scripted example/repo",
+            source_fingerprint: "github:example/repo",
+            state_dir: &state_cap,
+            out_dir: &out_cap,
+            fail_after: None,
+        };
+        let watch_cap = WatchConfig::new(Duration::from_secs(60), None, Some(1));
+        let source_cap = ScriptedSource::new(vec![
+            Err(IntakeError::RateLimited {
+                status: 403,
+                wait: Some(Duration::from_secs(7200)),
+                retry_after_secs: None,
+                reset_at_epoch: None,
+                message: "primary rate limit".to_string(),
+            }),
+            Ok(FetchResult {
+                issues: vec![sample_issue(1, "Recovered", "2026-01-15T03:00:00Z")],
+                cursor: Some("2026-01-15T03:00:00Z".to_string()),
+                etag: None,
+                not_modified: false,
+            }),
+        ]);
+        let mut clock_cap = FakeClock::new();
+        run_watch_with_clock(
+            &config_cap,
+            &source_cap,
+            &FetchRequest::default(),
+            &watch_cap,
+            &RuleClassifier::new(),
+            &mut clock_cap,
+        )
+        .expect("watch succeeds");
+        assert_eq!(clock_cap.sleeps, vec![MAX_RATE_LIMIT_WAIT]);
+        let events_cap = StateStore::new(&state_cap).read_log().unwrap();
+        assert!(events_cap.iter().any(|ev| matches!(
+            ev,
+            LogEvent::RateLimited {
+                requested_wait_ms: Some(7_200_000),
+                wait_ms: 900_000,
+                capped: true,
+                ..
+            }
+        )));
+
+        // Case 2: Duration is 20s, server asks for 60s -> bounded to 20s and exits cleanly.
+        let temp_rem = TempDir::new("watch-rl-rem");
+        let state_rem = temp_rem.path.join("state");
+        let out_rem = temp_rem.path.join("out");
+        let config_rem = PipelineConfig {
+            source_label: "scripted example/repo",
+            source_fingerprint: "github:example/repo",
+            state_dir: &state_rem,
+            out_dir: &out_rem,
+            fail_after: None,
+        };
+        let watch_rem =
+            WatchConfig::new(Duration::from_secs(5), Some(Duration::from_secs(20)), None);
+        let source_rem = ScriptedSource::new(vec![Err(IntakeError::RateLimited {
+            status: 429,
+            wait: Some(Duration::from_secs(60)),
+            retry_after_secs: Some(60),
+            reset_at_epoch: None,
+            message: "rate limited".to_string(),
+        })]);
+        let mut clock_rem = FakeClock::new();
+        let outcome = run_watch_with_clock(
+            &config_rem,
+            &source_rem,
+            &FetchRequest::default(),
+            &watch_rem,
+            &RuleClassifier::new(),
+            &mut clock_rem,
+        )
+        .expect("watch exits cleanly at duration");
+        assert!(matches!(
+            outcome,
+            WatchOutcome::Completed {
+                reason: WatchStopReason::DurationReached,
+                ..
+            }
+        ));
+        assert_eq!(clock_rem.sleeps, vec![Duration::from_secs(20)]);
+        assert_eq!(source_rem.requests().len(), 1);
+        let events_rem = StateStore::new(&state_rem).read_log().unwrap();
+        assert!(events_rem.iter().any(|ev| matches!(
+            ev,
+            LogEvent::RateLimited {
+                requested_wait_ms: Some(60_000),
+                wait_ms: 20_000,
+                capped: true,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn watch_respects_cooperative_stop_signal_during_sleep() {
+        let temp = TempDir::new("watch-cancel");
+        let state_dir = temp.path.join("state");
+        let out_dir = temp.path.join("out");
+        let config = PipelineConfig {
+            source_label: "scripted example/repo",
+            source_fingerprint: "github:example/repo",
+            state_dir: &state_dir,
+            out_dir: &out_dir,
+            fail_after: None,
+        };
+        let watch = WatchConfig::new(Duration::from_secs(60), None, Some(5));
+        let source = ScriptedSource::new(vec![Ok(FetchResult {
+            issues: vec![sample_issue(1, "Crash 1", "2026-01-15T02:00:00Z")],
+            cursor: Some("2026-01-15T02:00:00Z".to_string()),
+            etag: None,
+            not_modified: false,
+        })]);
+        let mut clock = FakeClock::new();
+        clock.stop_after_sleeps = Some(1);
+
+        let outcome = run_watch_with_clock(
+            &config,
+            &source,
+            &FetchRequest::default(),
+            &watch,
+            &RuleClassifier::new(),
+            &mut clock,
+        )
+        .expect("watch cancels cleanly");
+        assert!(matches!(
+            outcome,
+            WatchOutcome::Completed {
+                reason: WatchStopReason::Cancelled,
+                stats,
+                ..
+            } if stats.cycles_completed == 1
+        ));
+    }
+
+    #[test]
+    fn watch_reuses_unchanged_fixture_across_cycles_and_keeps_identical_reports() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join("issues.json");
+        let source = FixtureSource::new(&fixture);
+        let temp = TempDir::new("watch-fixture");
+        let state_dir = temp.path.join("state");
+        let out_dir = temp.path.join("out");
+        let config = PipelineConfig {
+            source_label: "fixture fixtures/issues.json",
+            source_fingerprint: "fixture:fixtures/issues.json",
+            state_dir: &state_dir,
+            out_dir: &out_dir,
+            fail_after: None,
+        };
+        let watch = WatchConfig::new(Duration::from_secs(10), None, Some(3));
+        let mut clock = FakeClock::new();
+
+        let outcome = run_watch_with_clock(
+            &config,
+            &source,
+            &FetchRequest::default(),
+            &watch,
+            &RuleClassifier::new(),
+            &mut clock,
+        )
+        .expect("watch fixture succeeds");
+
+        match outcome {
+            WatchOutcome::Completed { reason, stats, .. } => {
+                assert_eq!(reason, WatchStopReason::CyclesCompleted);
+                assert_eq!(stats.cycles_completed, 3);
+                assert_eq!(stats.total_processed, 6);
+                assert_eq!(stats.total_reused, 12);
+                assert_eq!(stats.total_duplicates_recomputed, 0);
+                assert_eq!(stats.last_issues_fetched, 6);
+            }
+            WatchOutcome::Interrupted { .. } => panic!("expected completion"),
+        }
+        assert!(state_dir.join(STATE_FILE).is_file());
+    }
 }
