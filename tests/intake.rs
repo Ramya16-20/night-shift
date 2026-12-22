@@ -321,7 +321,7 @@ fn github_source_paginates_filters_prs_and_maps_fields() {
 }
 
 #[test]
-fn github_source_sends_auth_only_for_default_api_host_and_redacts_debug() {
+fn github_source_sends_auth_only_for_matching_api_origin_and_redacts_debug() {
     let secret = "ghp_super_secret_token_value";
     let transport = FakeTransport::new(vec![Ok(http_response(200, &[], "[]"))]);
     let source =
@@ -339,21 +339,81 @@ fn github_source_sends_auth_only_for_default_api_host_and_redacts_debug() {
         Some("Bearer ghp_super_secret_token_value")
     );
 
-    let other_host_transport = FakeTransport::new(vec![Ok(http_response(200, &[], "[]"))]);
-    let custom_source = GitHubSource::with_transport(
+    // Custom GitHub Enterprise api_base receives the token when origin matches.
+    let ghe_transport = FakeTransport::new(vec![Ok(http_response(200, &[], "[]"))]);
+    let ghe_source = GitHubSource::with_transport(
         "acme/widget",
         Some(secret.to_string()),
-        other_host_transport.clone(),
+        ghe_transport.clone(),
     )
     .expect("valid repo")
     .with_base_url("https://github.example.com/api/v3")
     .expect("valid base url");
 
-    custom_source.fetch(&FetchRequest::default()).expect("ok");
+    ghe_source.fetch(&FetchRequest::default()).expect("ok");
     assert_eq!(
-        other_host_transport.requests()[0].header("Authorization"),
-        None
+        ghe_transport.requests()[0].header("Authorization"),
+        Some("Bearer ghp_super_secret_token_value")
     );
+
+    // Pagination link to a different origin (including api.github.com or another port)
+    // must be rejected before sending a request or leaking Authorization.
+    let cross_origin_transport = FakeTransport::new(vec![Ok(http_response(
+        200,
+        &[(
+            "Link",
+            "<https://api.github.com/repos/acme/widget/issues?page=2>; rel=\"next\"",
+        )],
+        "[]",
+    ))]);
+    let cross_origin_source = GitHubSource::with_transport(
+        "acme/widget",
+        Some(secret.to_string()),
+        cross_origin_transport.clone(),
+    )
+    .expect("valid repo")
+    .with_base_url("https://github.example.com/api/v3")
+    .expect("valid base url");
+
+    let err = cross_origin_source
+        .fetch(&FetchRequest::default())
+        .unwrap_err();
+    assert!(matches!(err, IntakeError::UnsafeUrl { .. }));
+    assert_eq!(cross_origin_transport.requests().len(), 1);
+
+    let different_port_transport = FakeTransport::new(vec![Ok(http_response(
+        200,
+        &[(
+            "Link",
+            "<https://github.example.com:8443/api/v3/repos/acme/widget/issues?page=2>; rel=\"next\"",
+        )],
+        "[]",
+    ))]);
+    let different_port_source = GitHubSource::with_transport(
+        "acme/widget",
+        Some(secret.to_string()),
+        different_port_transport.clone(),
+    )
+    .expect("valid repo")
+    .with_base_url("https://github.example.com/api/v3")
+    .expect("valid base url");
+
+    let port_err = different_port_source
+        .fetch(&FetchRequest::default())
+        .unwrap_err();
+    assert!(matches!(port_err, IntakeError::UnsafeUrl { .. }));
+    assert_eq!(different_port_transport.requests().len(), 1);
+
+    // Blank/whitespace tokens are treated as absent.
+    let blank_transport = FakeTransport::new(vec![Ok(http_response(200, &[], "[]"))]);
+    let blank_source = GitHubSource::with_transport(
+        "acme/widget",
+        Some("   ".to_string()),
+        blank_transport.clone(),
+    )
+    .expect("valid repo");
+    blank_source.fetch(&FetchRequest::default()).expect("ok");
+    assert_eq!(blank_transport.requests()[0].header("Authorization"), None);
 }
 
 #[test]

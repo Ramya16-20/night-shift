@@ -46,6 +46,18 @@ pub fn github_source_fingerprint(repo: &str) -> String {
     format!("github:{repo}")
 }
 
+/// Build a canonical source fingerprint for a GitHub repository and API base URL.
+///
+/// Preserves `github:{repo}` for the default `https://api.github.com` endpoint.
+pub fn github_source_fingerprint_with_base(repo: &str, api_base: &str) -> String {
+    let trimmed = api_base.trim_end_matches('/');
+    if crate::intake::github::is_default_api_base(trimmed) {
+        github_source_fingerprint(repo)
+    } else {
+        format!("github:{trimmed}:{repo}")
+    }
+}
+
 /// Compute the deterministic SHA-256 hex hash of an issue's canonical content.
 ///
 /// Covers `number`, `title`, `body`, `state`, `author`, `labels`, `created_at`,
@@ -174,11 +186,19 @@ pub struct StateSnapshot {
 }
 
 impl StateSnapshot {
-    /// Create an empty snapshot matching the current schema and pipeline versions.
+    /// Create an empty snapshot matching the current schema and default pipeline version.
     pub fn new(source: impl Into<String>) -> Self {
+        Self::new_with_pipeline_version(source, PIPELINE_VERSION)
+    }
+
+    /// Create an empty snapshot matching the current schema and explicit `pipeline_version`.
+    pub fn new_with_pipeline_version(
+        source: impl Into<String>,
+        pipeline_version: impl Into<String>,
+    ) -> Self {
         Self {
             schema_version: STATE_SCHEMA_VERSION,
-            pipeline_version: PIPELINE_VERSION.to_string(),
+            pipeline_version: pipeline_version.into(),
             source: source.into(),
             cursor: None,
             etag: None,
@@ -186,8 +206,20 @@ impl StateSnapshot {
         }
     }
 
-    /// Verify that `self` is compatible with the current binary and `expected_source`.
+    /// Verify that `self` is compatible with the current binary, default pipeline version,
+    /// and `expected_source`.
     pub fn validate(&self, path: &Path, expected_source: &str) -> Result<(), StateError> {
+        self.validate_with_pipeline_version(path, expected_source, PIPELINE_VERSION)
+    }
+
+    /// Verify that `self` is compatible with the current schema version,
+    /// `expected_pipeline_version`, and `expected_source`.
+    pub fn validate_with_pipeline_version(
+        &self,
+        path: &Path,
+        expected_source: &str,
+        expected_pipeline_version: &str,
+    ) -> Result<(), StateError> {
         if self.schema_version != STATE_SCHEMA_VERSION {
             return Err(StateError::IncompatibleSchemaVersion {
                 path: path.to_path_buf(),
@@ -195,11 +227,11 @@ impl StateSnapshot {
                 expected: STATE_SCHEMA_VERSION,
             });
         }
-        if self.pipeline_version != PIPELINE_VERSION {
+        if self.pipeline_version != expected_pipeline_version {
             return Err(StateError::IncompatiblePipelineVersion {
                 path: path.to_path_buf(),
                 found: self.pipeline_version.clone(),
-                expected: PIPELINE_VERSION.to_string(),
+                expected: expected_pipeline_version.to_string(),
             });
         }
         if self.source != expected_source {
@@ -432,6 +464,16 @@ impl StateStore {
         &self,
         expected_source: &str,
     ) -> Result<Option<StateSnapshot>, StateError> {
+        self.load_if_exists_with_pipeline_version(expected_source, PIPELINE_VERSION)
+    }
+
+    /// Load and validate `state.json` against `expected_source` and
+    /// `expected_pipeline_version` if it exists; return `Ok(None)` when absent.
+    pub fn load_if_exists_with_pipeline_version(
+        &self,
+        expected_source: &str,
+        expected_pipeline_version: &str,
+    ) -> Result<Option<StateSnapshot>, StateError> {
         let path = self.state_path();
         let raw = match fs::read_to_string(&path) {
             Ok(content) => content,
@@ -444,7 +486,11 @@ impl StateStore {
                 path: path.clone(),
                 source,
             })?;
-        snapshot.validate(&path, expected_source)?;
+        snapshot.validate_with_pipeline_version(
+            &path,
+            expected_source,
+            expected_pipeline_version,
+        )?;
         Ok(Some(snapshot))
     }
 

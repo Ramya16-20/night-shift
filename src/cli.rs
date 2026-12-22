@@ -32,6 +32,10 @@ pub enum Command {
 /// Options for the `triage` subcommand.
 #[derive(Debug, clap::Args)]
 pub struct TriageArgs {
+    /// Path to a TOML configuration file (auto-loads `night-shift.toml` if present).
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+
     /// Path to an offline JSON fixture file.
     #[arg(long, value_name = "PATH", conflicts_with = "repo")]
     pub fixture: Option<PathBuf>,

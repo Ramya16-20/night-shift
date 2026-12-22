@@ -303,9 +303,71 @@ impl std::error::Error for StateError {
     }
 }
 
+/// Error returned when loading, parsing, or validating configuration.
+#[derive(Debug)]
+pub enum ConfigError {
+    /// Failed to read a configuration file.
+    Io { path: PathBuf, source: io::Error },
+    /// Failed to parse TOML configuration syntax or schema.
+    Parse { path: PathBuf, message: String },
+    /// Configuration value failed validation rules.
+    Validation {
+        path: Option<PathBuf>,
+        message: String,
+    },
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, source } => {
+                write!(
+                    formatter,
+                    "failed to read config file '{}': {source}",
+                    path.display()
+                )
+            }
+            Self::Parse { path, message } => {
+                write!(
+                    formatter,
+                    "failed to parse config file '{}': {message}",
+                    path.display()
+                )
+            }
+            Self::Validation {
+                path: Some(path),
+                message,
+            } => {
+                write!(
+                    formatter,
+                    "invalid configuration in '{}': {message}",
+                    path.display()
+                )
+            }
+            Self::Validation {
+                path: None,
+                message,
+            } => {
+                write!(formatter, "invalid configuration: {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
 /// Top-level error returned by the `triage` command.
 #[derive(Debug)]
 pub enum TriageError {
+    /// Error loading, parsing, or validating configuration.
+    Config(ConfigError),
     /// Error during issue intake or validation.
     Intake(IntakeError),
     /// Error while rendering or writing reports.
@@ -317,6 +379,7 @@ pub enum TriageError {
 impl fmt::Display for TriageError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Config(err) => fmt::Display::fmt(err, formatter),
             Self::Intake(err) => fmt::Display::fmt(err, formatter),
             Self::Report(err) => fmt::Display::fmt(err, formatter),
             Self::State(err) => fmt::Display::fmt(err, formatter),
@@ -327,10 +390,17 @@ impl fmt::Display for TriageError {
 impl std::error::Error for TriageError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Config(err) => Some(err),
             Self::Intake(err) => Some(err),
             Self::Report(err) => Some(err),
             Self::State(err) => Some(err),
         }
+    }
+}
+
+impl From<ConfigError> for TriageError {
+    fn from(value: ConfigError) -> Self {
+        Self::Config(value)
     }
 }
 

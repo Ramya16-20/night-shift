@@ -57,6 +57,7 @@ impl UreqTransport {
     pub fn new() -> Self {
         let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .timeout_global(Some(Duration::from_secs(30)))
             .build();
         Self {
@@ -163,12 +164,13 @@ impl<T: HttpTransport> GitHubSource<T> {
         })
     }
 
-    /// Override the API base URL (validated to be HTTPS).
+    /// Override the API base URL (validated to be HTTPS without query/fragment).
     ///
-    /// Note: the `Authorization` header is still only ever sent to `https://api.github.com`.
+    /// The `Authorization` header is sent only when the request URL origin matches
+    /// the configured `base_url` origin.
     pub fn with_base_url(mut self, base_url: &str) -> Result<Self, IntakeError> {
         let trimmed = base_url.trim_end_matches('/');
-        validate_https_url(trimmed)?;
+        validate_api_base_url(trimmed)?;
         self.base_url = trimmed.to_string();
         Ok(self)
     }
@@ -210,7 +212,7 @@ impl<T: HttpTransport> GitHubSource<T> {
         ];
 
         if let Some(token) = &self.token {
-            if is_default_github_api_url(url) {
+            if origins_match(url, &self.base_url) {
                 headers.push(("Authorization".to_string(), format!("Bearer {token}")));
             }
         }
@@ -243,11 +245,10 @@ impl<T: HttpTransport> IssueSource for GitHubSource<T> {
             });
         }
 
-        let expected_origin =
-            extract_https_origin(&self.base_url).ok_or_else(|| IntakeError::UnsafeUrl {
-                url: self.base_url.clone(),
-                reason: "base URL must be a valid https:// origin",
-            })?;
+        extract_https_origin(&self.base_url).ok_or_else(|| IntakeError::UnsafeUrl {
+            url: self.base_url.clone(),
+            reason: "base URL must be a valid https:// origin",
+        })?;
 
         let mut next_url = Some(self.first_page_url(request.since.as_deref()));
         let mut issues = Vec::new();
@@ -256,11 +257,7 @@ impl<T: HttpTransport> IssueSource for GitHubSource<T> {
 
         while let Some(url) = next_url.take() {
             validate_https_url(&url)?;
-            let url_origin = extract_https_origin(&url).ok_or_else(|| IntakeError::UnsafeUrl {
-                url: url.clone(),
-                reason: "URL is missing a valid https:// origin",
-            })?;
-            if !url_origin.eq_ignore_ascii_case(expected_origin) {
+            if !origins_match(&url, &self.base_url) {
                 return Err(IntakeError::UnsafeUrl {
                     url,
                     reason: "pagination URL changed origin",
@@ -403,7 +400,7 @@ fn is_safe_repo_segment(segment: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-fn validate_https_url(url: &str) -> Result<(), IntakeError> {
+pub(crate) fn validate_https_url(url: &str) -> Result<(), IntakeError> {
     if !url.starts_with("https://") {
         return Err(IntakeError::UnsafeUrl {
             url: url.to_string(),
@@ -434,7 +431,18 @@ fn validate_https_url(url: &str) -> Result<(), IntakeError> {
     Ok(())
 }
 
-fn extract_https_origin(url: &str) -> Option<&str> {
+pub(crate) fn validate_api_base_url(url: &str) -> Result<(), IntakeError> {
+    validate_https_url(url)?;
+    if url.contains(['?', '#']) {
+        return Err(IntakeError::UnsafeUrl {
+            url: url.to_string(),
+            reason: "API base URL must not contain query parameters or fragments",
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn extract_https_origin(url: &str) -> Option<&str> {
     let rest = url.strip_prefix("https://")?;
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
@@ -444,13 +452,44 @@ fn extract_https_origin(url: &str) -> Option<&str> {
     Some(authority)
 }
 
-fn is_default_github_api_url(url: &str) -> bool {
-    matches!(
-        extract_https_origin(url),
-        Some(origin)
-            if origin.eq_ignore_ascii_case("api.github.com")
-                || origin.eq_ignore_ascii_case("api.github.com:443")
-    )
+fn normalize_https_origin(origin: &str) -> (&str, &str) {
+    if let Some(rest) = origin.strip_prefix('[') {
+        if let Some(close) = rest.find(']') {
+            let host = &origin[..=close + 1];
+            let after = &rest[close + 1..];
+            let port = after.strip_prefix(':').unwrap_or("443");
+            return (host, port);
+        }
+        return (origin, "443");
+    }
+    match origin.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            (host, port)
+        }
+        _ => (origin, "443"),
+    }
+}
+
+pub(crate) fn origins_match(left_url: &str, right_url: &str) -> bool {
+    let (Some(left), Some(right)) = (
+        extract_https_origin(left_url),
+        extract_https_origin(right_url),
+    ) else {
+        return false;
+    };
+    let (lh, lp) = normalize_https_origin(left);
+    let (rh, rp) = normalize_https_origin(right);
+    lh.eq_ignore_ascii_case(rh) && lp == rp
+}
+
+/// Return `true` if `base_url` refers to the default `https://api.github.com` endpoint.
+pub(crate) fn is_default_api_base(base_url: &str) -> bool {
+    let trimmed = base_url.trim_end_matches('/');
+    origins_match(trimmed, DEFAULT_API_BASE)
+        && trimmed
+            .strip_prefix("https://")
+            .and_then(|rest| rest.find('/'))
+            .is_none()
 }
 
 /// Extract the URL for `rel="next"` from an HTTP `Link` header.

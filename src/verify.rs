@@ -24,6 +24,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::Config;
 use crate::duplicates::DUPLICATE_THRESHOLD;
 use crate::model::{Category, Classification, DuplicateSuggestion, Evidence, Issue};
 use crate::IssueAnalysis;
@@ -36,6 +37,34 @@ pub const MIN_DUPLICATE_SIMILARITY: f64 = DUPLICATE_THRESHOLD;
 
 /// Reason recorded when an issue is skipped because it is already closed.
 pub const SKIPPED_CLOSED_REASON: &str = "issue is closed";
+
+/// Policy thresholds applied during verification and human-review routing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VerificationPolicy {
+    /// Minimum classification confidence required for an automatic suggestion.
+    pub min_confidence: f64,
+    /// Minimum duplicate similarity score required to keep a duplicate suggestion.
+    pub min_duplicate_similarity: f64,
+}
+
+impl Default for VerificationPolicy {
+    fn default() -> Self {
+        Self {
+            min_confidence: MIN_CLASSIFICATION_CONFIDENCE,
+            min_duplicate_similarity: MIN_DUPLICATE_SIMILARITY,
+        }
+    }
+}
+
+impl VerificationPolicy {
+    /// Build a [`VerificationPolicy`] from loaded configuration.
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            min_confidence: config.classifier.min_confidence,
+            min_duplicate_similarity: config.duplicates.threshold,
+        }
+    }
+}
 
 /// Routing decision produced for a single issue after verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -76,9 +105,19 @@ pub struct VerifiedIssue {
     pub reasons: Vec<String>,
 }
 
-/// Verify all analysis results against `issues` and sort deterministically by
-/// ascending `issue.number`.
+/// Verify all analysis results against `issues` using default policy thresholds
+/// and sort deterministically by ascending `issue.number`.
 pub fn verify_analyses(issues: &[Issue], analyses: &[IssueAnalysis]) -> Vec<VerifiedIssue> {
+    verify_analyses_with_policy(issues, analyses, &VerificationPolicy::default())
+}
+
+/// Verify all analysis results against `issues` using `policy` thresholds
+/// and sort deterministically by ascending `issue.number`.
+pub fn verify_analyses_with_policy(
+    issues: &[Issue],
+    analyses: &[IssueAnalysis],
+    policy: &VerificationPolicy,
+) -> Vec<VerifiedIssue> {
     let issues_by_number: BTreeMap<u64, &Issue> =
         issues.iter().map(|issue| (issue.number, issue)).collect();
     let analyses_by_number: BTreeMap<u64, &IssueAnalysis> = analyses
@@ -89,7 +128,7 @@ pub fn verify_analyses(issues: &[Issue], analyses: &[IssueAnalysis]) -> Vec<Veri
     issues_by_number
         .values()
         .map(|issue| match analyses_by_number.get(&issue.number) {
-            Some(analysis) => verify_issue(issue, analysis, &issues_by_number),
+            Some(analysis) => verify_issue_with_policy(issue, analysis, &issues_by_number, policy),
             None => {
                 let fallback = Classification {
                     issue_number: issue.number,
@@ -122,7 +161,8 @@ pub fn verify_analyses(issues: &[Issue], analyses: &[IssueAnalysis]) -> Vec<Veri
         .collect()
 }
 
-/// Verify a single issue's analysis against the full dataset lookup map.
+/// Verify a single issue's analysis against the full dataset lookup map using
+/// default policy thresholds.
 ///
 /// Closed issues always return [`Status::SkippedClosed`] with reason
 /// [`SKIPPED_CLOSED_REASON`] and no duplicate suggestions.
@@ -130,6 +170,25 @@ pub fn verify_issue(
     issue: &Issue,
     analysis: &IssueAnalysis,
     issues_by_number: &BTreeMap<u64, &Issue>,
+) -> VerifiedIssue {
+    verify_issue_with_policy(
+        issue,
+        analysis,
+        issues_by_number,
+        &VerificationPolicy::default(),
+    )
+}
+
+/// Verify a single issue's analysis against the full dataset lookup map using
+/// explicit `policy` thresholds.
+///
+/// Closed issues always return [`Status::SkippedClosed`] with reason
+/// [`SKIPPED_CLOSED_REASON`] and no duplicate suggestions.
+pub fn verify_issue_with_policy(
+    issue: &Issue,
+    analysis: &IssueAnalysis,
+    issues_by_number: &BTreeMap<u64, &Issue>,
+    policy: &VerificationPolicy,
 ) -> VerifiedIssue {
     if issue.state == "closed" {
         return VerifiedIssue {
@@ -146,12 +205,13 @@ pub fn verify_issue(
         issue,
         &analysis.classification,
         issues_by_number,
+        policy,
         &mut reasons,
     );
 
     let mut verified_duplicates = Vec::new();
     for suggestion in &analysis.duplicates {
-        match verify_duplicate(issue, suggestion, issues_by_number) {
+        match verify_duplicate(issue, suggestion, issues_by_number, policy) {
             Ok(()) => verified_duplicates.push(suggestion.clone()),
             Err(dup_reasons) => reasons.extend(dup_reasons),
         }
@@ -176,6 +236,7 @@ fn verify_classification(
     issue: &Issue,
     classification: &Classification,
     issues_by_number: &BTreeMap<u64, &Issue>,
+    policy: &VerificationPolicy,
     reasons: &mut Vec<String>,
 ) {
     if classification.issue_number != issue.number {
@@ -190,10 +251,10 @@ fn verify_classification(
             "classification confidence {} is out of bounds (must be finite in 0.0..=1.0)",
             classification.confidence
         ));
-    } else if classification.confidence < MIN_CLASSIFICATION_CONFIDENCE {
+    } else if classification.confidence < policy.min_confidence {
         reasons.push(format!(
             "classification confidence {:.2} is below minimum threshold {:.2}",
-            classification.confidence, MIN_CLASSIFICATION_CONFIDENCE
+            classification.confidence, policy.min_confidence
         ));
     }
 
@@ -221,6 +282,7 @@ fn verify_duplicate(
     issue: &Issue,
     suggestion: &DuplicateSuggestion,
     issues_by_number: &BTreeMap<u64, &Issue>,
+    policy: &VerificationPolicy,
 ) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
     let label = format!(
@@ -259,10 +321,10 @@ fn verify_duplicate(
             "{label} dropped: similarity {} is out of bounds (must be finite in 0.0..=1.0)",
             suggestion.similarity
         ));
-    } else if suggestion.similarity < MIN_DUPLICATE_SIMILARITY {
+    } else if suggestion.similarity < policy.min_duplicate_similarity {
         errors.push(format!(
             "{label} dropped: similarity {:.2} is below minimum threshold {:.2}",
-            suggestion.similarity, MIN_DUPLICATE_SIMILARITY
+            suggestion.similarity, policy.min_duplicate_similarity
         ));
     }
 
@@ -649,5 +711,56 @@ mod tests {
         assert_eq!(verified.reasons, vec![SKIPPED_CLOSED_REASON]);
         assert!(verified.duplicates.is_empty());
         assert_eq!(verified.classification.category, Category::Bug);
+    }
+
+    #[test]
+    fn verification_policy_thresholds_change_routing_and_duplicates() {
+        let issues = vec![
+            make_issue(1, "Crash report", "Panic", &["bug"], "open"),
+            make_issue(2, "Crash report again", "Panic", &["bug"], "open"),
+        ];
+        let map = map_of(&issues);
+        let mut clf = valid_classification(2, "Crash report");
+        clf.confidence = 0.70;
+        let dup = DuplicateSuggestion {
+            similarity: 0.45,
+            ..valid_duplicate(2, 1, "Crash report", "Crash report")
+        };
+        let analysis = IssueAnalysis {
+            classification: clf,
+            duplicates: vec![dup],
+        };
+
+        let permissive = VerificationPolicy {
+            min_confidence: 0.65,
+            min_duplicate_similarity: 0.40,
+        };
+        let ok = verify_issue_with_policy(&issues[1], &analysis, &map, &permissive);
+        assert_eq!(ok.status, Status::Suggested);
+        assert_eq!(ok.duplicates.len(), 1);
+
+        let strict_conf = VerificationPolicy {
+            min_confidence: 0.75,
+            min_duplicate_similarity: 0.40,
+        };
+        let low_conf = verify_issue_with_policy(&issues[1], &analysis, &map, &strict_conf);
+        assert_eq!(low_conf.status, Status::NeedsHumanReview);
+        assert_eq!(low_conf.duplicates.len(), 1);
+        assert!(low_conf
+            .reasons
+            .iter()
+            .any(|r| r.contains("below minimum threshold 0.75")));
+
+        let strict_dup = VerificationPolicy {
+            min_confidence: 0.65,
+            min_duplicate_similarity: 0.50,
+        };
+        let dropped_dup = verify_issue_with_policy(&issues[1], &analysis, &map, &strict_dup);
+        assert_eq!(dropped_dup.status, Status::NeedsHumanReview);
+        assert!(dropped_dup.duplicates.is_empty());
+        assert!(dropped_dup
+            .reasons
+            .iter()
+            .any(|r| r.contains("below minimum threshold 0.50")));
     }
 }

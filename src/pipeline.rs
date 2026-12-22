@@ -14,17 +14,57 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::classify::Classifier;
-use crate::duplicates::suggest_duplicates_for_issue;
+use crate::config::Config;
+use crate::duplicates::{
+    suggest_duplicates_for_issue, suggest_duplicates_for_issue_with_threshold, DUPLICATE_THRESHOLD,
+    MAX_DUPLICATE_SUGGESTIONS,
+};
 use crate::error::{IntakeError, ReportError, TriageError};
 use crate::intake::{FetchRequest, FetchResult, IssueSource};
 use crate::model::{Classification, DuplicateSuggestion, Issue};
 use crate::report::{write_reports, MorningReport, WrittenReports};
 use crate::state::{
     compute_basis_hash, compute_content_hash, IssueRecord, LogEvent, StateSnapshot, StateStore,
-    VerifiedOutcome,
+    VerifiedOutcome, PIPELINE_VERSION,
 };
-use crate::verify::{verify_issue, VerifiedIssue};
+use crate::verify::{verify_issue, verify_issue_with_policy, VerificationPolicy, VerifiedIssue};
 use crate::IssueAnalysis;
+
+/// Configurable policy thresholds and pipeline version applied during execution.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PipelinePolicy {
+    /// Pipeline/config version string stored in and checked against `state.json`.
+    pub pipeline_version: String,
+    /// Minimum weighted-Jaccard similarity score required to emit duplicate suggestions.
+    pub duplicate_threshold: f64,
+    /// Maximum duplicate suggestions emitted per issue.
+    pub max_duplicate_suggestions: usize,
+    /// Thresholds applied during verification and human-review routing.
+    pub verification: VerificationPolicy,
+}
+
+impl Default for PipelinePolicy {
+    fn default() -> Self {
+        Self {
+            pipeline_version: PIPELINE_VERSION.to_string(),
+            duplicate_threshold: DUPLICATE_THRESHOLD,
+            max_duplicate_suggestions: MAX_DUPLICATE_SUGGESTIONS,
+            verification: VerificationPolicy::default(),
+        }
+    }
+}
+
+impl PipelinePolicy {
+    /// Build a [`PipelinePolicy`] from loaded configuration.
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            pipeline_version: config.pipeline_version(),
+            duplicate_threshold: config.duplicates.threshold,
+            max_duplicate_suggestions: config.duplicates.max_suggestions,
+            verification: VerificationPolicy::from_config(config),
+        }
+    }
+}
 
 /// Exit code returned when a run stops early due to `--fail-after`.
 pub const INTERRUPT_EXIT_CODE: u8 = 75;
@@ -251,6 +291,16 @@ pub fn stage_duplicates(issue: &Issue, earlier_issues: &[&Issue]) -> Vec<Duplica
     suggest_duplicates_for_issue(issue, earlier_issues)
 }
 
+/// Stage 3 (configured): Compute duplicate suggestions with explicit threshold and cap.
+pub fn stage_duplicates_with_threshold(
+    issue: &Issue,
+    earlier_issues: &[&Issue],
+    threshold: f64,
+    max_per_issue: usize,
+) -> Vec<DuplicateSuggestion> {
+    suggest_duplicates_for_issue_with_threshold(issue, earlier_issues, threshold, max_per_issue)
+}
+
 /// Stage 4: Verify classification and duplicate suggestions for a single issue.
 pub fn stage_verify(
     issue: &Issue,
@@ -258,6 +308,16 @@ pub fn stage_verify(
     issues_by_number: &BTreeMap<u64, &Issue>,
 ) -> VerifiedIssue {
     verify_issue(issue, analysis, issues_by_number)
+}
+
+/// Stage 4 (configured): Verify classification and duplicate suggestions using `policy`.
+pub fn stage_verify_with_policy(
+    issue: &Issue,
+    analysis: &IssueAnalysis,
+    issues_by_number: &BTreeMap<u64, &Issue>,
+    policy: &VerificationPolicy,
+) -> VerifiedIssue {
+    verify_issue_with_policy(issue, analysis, issues_by_number, policy)
 }
 
 /// Stage 5: Build and write deterministic morning reports to `out_dir`.
@@ -278,21 +338,57 @@ pub fn run_with_source<C: Classifier + ?Sized>(
     request: &FetchRequest,
     classifier: &C,
 ) -> Result<PipelineOutcome, TriageError> {
+    run_with_source_and_policy(
+        config,
+        source,
+        request,
+        classifier,
+        &PipelinePolicy::default(),
+    )
+}
+
+/// Execute intake followed by the checkpointed pipeline using an explicit [`PipelinePolicy`].
+pub fn run_with_source_and_policy<C: Classifier + ?Sized>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    request: &FetchRequest,
+    classifier: &C,
+    policy: &PipelinePolicy,
+) -> Result<PipelineOutcome, TriageError> {
     let fetch_result = stage_intake(source, request)?;
-    run_pipeline(config, &fetch_result, classifier)
+    run_pipeline_with_policy(config, &fetch_result, classifier, policy)
 }
 
 /// Execute the checkpointed `classify -> duplicates -> verify -> report` pipeline
-/// over an already-fetched [`FetchResult`].
+/// over an already-fetched [`FetchResult`] using default policy thresholds.
 pub fn run_pipeline<C: Classifier + ?Sized>(
     config: &PipelineConfig<'_>,
     fetch_result: &FetchResult,
     classifier: &C,
 ) -> Result<PipelineOutcome, TriageError> {
+    run_pipeline_with_policy(config, fetch_result, classifier, &PipelinePolicy::default())
+}
+
+/// Execute the checkpointed `classify -> duplicates -> verify -> report` pipeline
+/// over an already-fetched [`FetchResult`] using an explicit [`PipelinePolicy`].
+pub fn run_pipeline_with_policy<C: Classifier + ?Sized>(
+    config: &PipelineConfig<'_>,
+    fetch_result: &FetchResult,
+    classifier: &C,
+    policy: &PipelinePolicy,
+) -> Result<PipelineOutcome, TriageError> {
     let store = StateStore::new(config.state_dir);
-    let (mut snapshot, resumed) = match store.load_if_exists(config.source_fingerprint)? {
+    let (mut snapshot, resumed) = match store
+        .load_if_exists_with_pipeline_version(config.source_fingerprint, &policy.pipeline_version)?
+    {
         Some(existing) => (existing, true),
-        None => (StateSnapshot::new(config.source_fingerprint), false),
+        None => (
+            StateSnapshot::new_with_pipeline_version(
+                config.source_fingerprint,
+                &policy.pipeline_version,
+            ),
+            false,
+        ),
     };
 
     store.append_log(&LogEvent::run_started(config.source_fingerprint))?;
@@ -350,12 +446,22 @@ pub fn run_pipeline<C: Classifier + ?Sized>(
                 // Content unchanged, earlier issue changed/added: reuse classification,
                 // recompute duplicates and verification.
                 duplicates_recomputed += 1;
-                let duplicate_suggestions = stage_duplicates(issue, &earlier_issues);
+                let duplicate_suggestions = stage_duplicates_with_threshold(
+                    issue,
+                    &earlier_issues,
+                    policy.duplicate_threshold,
+                    policy.max_duplicate_suggestions,
+                );
                 let analysis = IssueAnalysis {
                     classification: record.classification.clone(),
                     duplicates: duplicate_suggestions.clone(),
                 };
-                let verified = stage_verify(issue, &analysis, &issues_by_number);
+                let verified = stage_verify_with_policy(
+                    issue,
+                    &analysis,
+                    &issues_by_number,
+                    &policy.verification,
+                );
 
                 let updated_record = IssueRecord {
                     number: issue.number,
@@ -402,12 +508,22 @@ pub fn run_pipeline<C: Classifier + ?Sized>(
                 }
 
                 let classification = stage_classify(issue, classifier);
-                let duplicate_suggestions = stage_duplicates(issue, &earlier_issues);
+                let duplicate_suggestions = stage_duplicates_with_threshold(
+                    issue,
+                    &earlier_issues,
+                    policy.duplicate_threshold,
+                    policy.max_duplicate_suggestions,
+                );
                 let analysis = IssueAnalysis {
                     classification: classification.clone(),
                     duplicates: duplicate_suggestions.clone(),
                 };
-                let verified = stage_verify(issue, &analysis, &issues_by_number);
+                let verified = stage_verify_with_policy(
+                    issue,
+                    &analysis,
+                    &issues_by_number,
+                    &policy.verification,
+                );
 
                 let new_record = IssueRecord {
                     number: issue.number,
@@ -460,7 +576,7 @@ pub fn run_pipeline<C: Classifier + ?Sized>(
     })
 }
 
-/// Run the checkpointed triage pipeline repeatedly using [`SystemClock`].
+/// Run the checkpointed triage pipeline repeatedly using [`SystemClock`] and default policy.
 pub fn run_watch<C: Classifier + ?Sized>(
     config: &PipelineConfig<'_>,
     source: &dyn IssueSource,
@@ -468,11 +584,60 @@ pub fn run_watch<C: Classifier + ?Sized>(
     watch: &WatchConfig,
     classifier: &C,
 ) -> Result<WatchOutcome, TriageError> {
-    let mut clock = SystemClock::new();
-    run_watch_with_clock(config, source, base_request, watch, classifier, &mut clock)
+    run_watch_with_policy(
+        config,
+        source,
+        base_request,
+        watch,
+        classifier,
+        &PipelinePolicy::default(),
+    )
 }
 
-/// Run the checkpointed triage pipeline repeatedly using a caller-supplied [`WatchClock`].
+/// Run the checkpointed triage pipeline repeatedly using [`SystemClock`] and `policy`.
+pub fn run_watch_with_policy<C: Classifier + ?Sized>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    base_request: &FetchRequest,
+    watch: &WatchConfig,
+    classifier: &C,
+    policy: &PipelinePolicy,
+) -> Result<WatchOutcome, TriageError> {
+    let mut clock = SystemClock::new();
+    run_watch_with_policy_and_clock(
+        config,
+        source,
+        base_request,
+        watch,
+        classifier,
+        policy,
+        &mut clock,
+    )
+}
+
+/// Run the checkpointed triage pipeline repeatedly using a caller-supplied [`WatchClock`]
+/// and default policy.
+pub fn run_watch_with_clock<C: Classifier + ?Sized, K: WatchClock + ?Sized>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    base_request: &FetchRequest,
+    watch: &WatchConfig,
+    classifier: &C,
+    clock: &mut K,
+) -> Result<WatchOutcome, TriageError> {
+    run_watch_with_policy_and_clock(
+        config,
+        source,
+        base_request,
+        watch,
+        classifier,
+        &PipelinePolicy::default(),
+        clock,
+    )
+}
+
+/// Run the checkpointed triage pipeline repeatedly using a caller-supplied [`WatchClock`]
+/// and explicit [`PipelinePolicy`].
 ///
 /// Each cycle reloads the persisted `cursor` (used as `since`) and `etag` from
 /// `state.json`, merges returned issues into the known issue map so incremental
@@ -482,12 +647,13 @@ pub fn run_watch<C: Classifier + ?Sized>(
 ///
 /// Rate-limit errors from intake are logged as `rate_limited` events, slept for
 /// at most `max_rate_limit_wait` and the remaining `--duration`, and retried.
-pub fn run_watch_with_clock<C: Classifier + ?Sized, K: WatchClock + ?Sized>(
+pub fn run_watch_with_policy_and_clock<C: Classifier + ?Sized, K: WatchClock + ?Sized>(
     config: &PipelineConfig<'_>,
     source: &dyn IssueSource,
     base_request: &FetchRequest,
     watch: &WatchConfig,
     classifier: &C,
+    policy: &PipelinePolicy,
     clock: &mut K,
 ) -> Result<WatchOutcome, TriageError> {
     let store = StateStore::new(config.state_dir);
@@ -517,7 +683,10 @@ pub fn run_watch_with_clock<C: Classifier + ?Sized, K: WatchClock + ?Sized>(
         }
 
         cycle += 1;
-        let existing_snapshot = store.load_if_exists(config.source_fingerprint)?;
+        let existing_snapshot = store.load_if_exists_with_pipeline_version(
+            config.source_fingerprint,
+            &policy.pipeline_version,
+        )?;
         let can_use_cursor = if let Some(snapshot) = existing_snapshot.as_ref() {
             if !seed_loaded {
                 for (&number, record) in &snapshot.issues {
@@ -645,7 +814,7 @@ pub fn run_watch_with_clock<C: Classifier + ?Sized, K: WatchClock + ?Sized>(
             not_modified: fetch_result.not_modified,
         };
 
-        match run_pipeline(config, &merged_fetch, classifier)? {
+        match run_pipeline_with_policy(config, &merged_fetch, classifier, policy)? {
             PipelineOutcome::Completed {
                 stats,
                 report,

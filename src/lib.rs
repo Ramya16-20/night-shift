@@ -16,6 +16,7 @@
 
 pub mod classify;
 pub mod cli;
+pub mod config;
 pub mod duplicates;
 pub mod error;
 pub mod intake;
@@ -37,6 +38,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::classify::{Classifier, RuleClassifier};
 use crate::cli::{Cli, Command, TriageArgs, DEFAULT_FIXTURE_PATH};
+use crate::config::Config;
 use crate::duplicates::suggest_duplicates;
 use crate::error::TriageError;
 use crate::intake::fixture::FixtureSource;
@@ -45,10 +47,10 @@ use crate::intake::FetchRequest;
 use crate::intake::IssueSource;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
 use crate::pipeline::{
-    run_pipeline, run_watch, stage_intake, PipelineConfig, PipelineOutcome, WatchConfig,
-    WatchOutcome, INTERRUPT_EXIT_CODE,
+    run_pipeline_with_policy, run_watch_with_policy, stage_intake, PipelineConfig, PipelineOutcome,
+    PipelinePolicy, WatchConfig, WatchOutcome, INTERRUPT_EXIT_CODE,
 };
-use crate::state::{fixture_source_fingerprint, github_source_fingerprint};
+use crate::state::{fixture_source_fingerprint, github_source_fingerprint_with_base};
 
 /// Binary name used in CLI output.
 pub const BIN_NAME: &str = "night-shift";
@@ -200,6 +202,10 @@ enum TriageRun {
 }
 
 fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
+    let app_config = Config::load(args.config.as_deref())?;
+    let classifier = RuleClassifier::from_config(&app_config.classifier);
+    let policy = PipelinePolicy::from_config(&app_config);
+
     let request = FetchRequest {
         since: args.since.clone(),
         etag: None,
@@ -208,12 +214,15 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
 
     let (source_label, source_fingerprint, source): (String, String, Box<dyn IssueSource>) =
         if let Some(repo) = &args.repo {
-            let token = std::env::var("GITHUB_TOKEN").ok();
-            let github = GitHubSource::new(repo, token)?;
+            let token = std::env::var(&app_config.github.token_env)
+                .ok()
+                .filter(|value| !value.trim().is_empty());
+            let github =
+                GitHubSource::new(repo, token)?.with_base_url(&app_config.github.api_base)?;
             let canonical_repo = github.repo();
             (
                 format!("github {canonical_repo}"),
-                github_source_fingerprint(&canonical_repo),
+                github_source_fingerprint_with_base(&canonical_repo, &app_config.github.api_base),
                 Box::new(github),
             )
         } else {
@@ -239,8 +248,14 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
 
     if args.watch {
         let watch = WatchConfig::new(args.interval, args.duration, args.cycles);
-        return match run_watch(&config, source.as_ref(), &request, &watch, &RuleClassifier::new())?
-        {
+        return match run_watch_with_policy(
+            &config,
+            source.as_ref(),
+            &request,
+            &watch,
+            &classifier,
+            &policy,
+        )? {
             WatchOutcome::Completed {
                 reason,
                 stats,
@@ -290,7 +305,7 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
     }
 
     let fetch_result = stage_intake(source.as_ref(), &request)?;
-    match run_pipeline(&config, &fetch_result, &RuleClassifier::new())? {
+    match run_pipeline_with_policy(&config, &fetch_result, &classifier, &policy)? {
         PipelineOutcome::Completed {
             stats,
             report,
