@@ -120,16 +120,47 @@ fn triage_fixture_fetches_all_six_issues_without_network() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
-        stdout.trim(),
+        lines.len(),
+        8,
+        "expected fetched line + 6 issue lines + summary line, got:\n{stdout}"
+    );
+    assert_eq!(
+        lines[0],
         format!("fetched 6 issue(s) from fixture {fixture_str}")
+    );
+    assert!(
+        lines[1].starts_with("#101 bug confidence=") && lines[1].ends_with("duplicate_of=none")
+    );
+    assert!(
+        lines[2].starts_with("#102 bug confidence=")
+            && lines[2].contains("duplicate_of=#101 similarity="),
+        "unexpected #102 line: {}",
+        lines[2]
+    );
+    assert!(
+        lines[3].starts_with("#103 enhancement confidence=")
+            && lines[3].ends_with("duplicate_of=none")
+    );
+    assert!(
+        lines[4].starts_with("#104 documentation confidence=")
+            && lines[4].ends_with("duplicate_of=none")
+    );
+    assert!(
+        lines[5].starts_with("#105 unknown confidence=") && lines[5].ends_with("duplicate_of=none")
+    );
+    assert!(
+        lines[6].starts_with("#106 performance confidence=")
+            && lines[6].ends_with("duplicate_of=none")
+    );
+    assert_eq!(
+        lines[7],
+        "classified 6 issue(s): bug=2 enhancement=1 documentation=1 performance=1 unknown=1; duplicate suggestions=1"
     );
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert!(stderr.contains("dry-run performs no GitHub writes"));
-    assert!(
-        !temp.exists(),
-        "intake-only triage should not write state/out yet"
-    );
+    assert!(!temp.exists(), "triage should not write state/out yet");
 }
 
 #[test]
@@ -146,9 +177,14 @@ fn triage_defaults_to_bundled_fixture() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
-        stdout.trim(),
+        lines[0],
         "fetched 6 issue(s) from fixture fixtures/issues.json"
+    );
+    assert_eq!(
+        lines.last().copied(),
+        Some("classified 6 issue(s): bug=2 enhancement=1 documentation=1 performance=1 unknown=1; duplicate suggestions=1")
     );
 }
 
@@ -176,9 +212,16 @@ fn triage_max_issues_limits_fetched_count() {
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
-        stdout.trim(),
+        lines[0],
         format!("fetched 2 issue(s) from fixture {fixture_str}")
+    );
+    assert!(lines[1].starts_with("#101 bug "));
+    assert!(lines[2].starts_with("#102 bug ") && lines[2].contains("duplicate_of=#101"));
+    assert_eq!(
+        lines[3],
+        "classified 2 issue(s): bug=2 enhancement=0 documentation=0 performance=0 unknown=0; duplicate suggestions=1"
     );
 }
 
@@ -197,9 +240,17 @@ fn triage_since_filters_fixture_issues() {
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
-        stdout.trim(),
+        lines[0],
         format!("fetched 3 issue(s) from fixture {fixture_str}")
+    );
+    assert!(lines[1].starts_with("#104 documentation "));
+    assert!(lines[2].starts_with("#105 unknown "));
+    assert!(lines[3].starts_with("#106 performance "));
+    assert_eq!(
+        lines[4],
+        "classified 3 issue(s): bug=0 enhancement=0 documentation=1 performance=1 unknown=1; duplicate suggestions=0"
     );
 }
 
