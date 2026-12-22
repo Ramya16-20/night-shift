@@ -5,6 +5,7 @@
 //! and body keywords/phrases, breaks ties in [`CATEGORY_ORDER`], and cites verbatim
 //! substrings from the issue as [`Evidence`].
 
+use crate::config::{normalize_label, ClassifierConfig};
 use crate::model::{Category, Classification, Evidence, EvidenceField, Issue};
 use crate::normalize::{find_phrase_span, find_stemmed_word_span, stem, word_spans};
 
@@ -54,14 +55,92 @@ pub trait Classifier {
     fn classify(&self, issue: &Issue) -> Classification;
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct CategoryExtraRules {
+    labels: Vec<String>,
+    strong_phrases: Vec<String>,
+    strong_terms: Vec<String>,
+}
+
+impl CategoryExtraRules {
+    const fn new() -> Self {
+        Self {
+            labels: Vec::new(),
+            strong_phrases: Vec::new(),
+            strong_terms: Vec::new(),
+        }
+    }
+}
+
 /// Deterministic offline rule-based classifier using labels and keyword/phrase rules.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct RuleClassifier;
+#[derive(Debug, Default, Clone)]
+pub struct RuleClassifier {
+    extras: [CategoryExtraRules; 4],
+}
 
 impl RuleClassifier {
-    /// Construct a new [`RuleClassifier`].
+    /// Construct a new [`RuleClassifier`] with built-in default rules.
     pub const fn new() -> Self {
-        Self
+        Self {
+            extras: [
+                CategoryExtraRules::new(),
+                CategoryExtraRules::new(),
+                CategoryExtraRules::new(),
+                CategoryExtraRules::new(),
+            ],
+        }
+    }
+
+    /// Construct a [`RuleClassifier`] extending built-in rules with configured
+    /// extra labels and extra strong keywords/phrases.
+    pub fn from_config(config: &ClassifierConfig) -> Self {
+        let mut extras = [
+            CategoryExtraRules::new(),
+            CategoryExtraRules::new(),
+            CategoryExtraRules::new(),
+            CategoryExtraRules::new(),
+        ];
+
+        for (slot, rule) in extras.iter_mut().zip(&RULES) {
+            for raw_label in config.extra_labels.for_category(rule.category) {
+                let normalized = normalize_label(raw_label);
+                if normalized.is_empty()
+                    || rule.labels.contains(&normalized.as_str())
+                    || slot.labels.contains(&normalized)
+                {
+                    continue;
+                }
+                slot.labels.push(normalized);
+            }
+
+            for raw_keyword in config.extra_keywords.for_category(rule.category) {
+                let trimmed = raw_keyword.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if trimmed.chars().any(char::is_whitespace) {
+                    let phrase = trimmed
+                        .split_whitespace()
+                        .map(str::to_lowercase)
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if !rule.strong_phrases.contains(&phrase.as_str())
+                        && !slot.strong_phrases.contains(&phrase)
+                    {
+                        slot.strong_phrases.push(phrase);
+                    }
+                } else {
+                    let term = stem(&trimmed.to_lowercase());
+                    if !rule.strong_terms.contains(&term.as_str())
+                        && !slot.strong_terms.contains(&term)
+                    {
+                        slot.strong_terms.push(term);
+                    }
+                }
+            }
+        }
+
+        Self { extras }
     }
 }
 
@@ -155,8 +234,8 @@ impl Classifier for RuleClassifier {
         let mut results: Vec<(Category, f64, Vec<MatchedSignal>)> =
             Vec::with_capacity(CATEGORY_ORDER.len());
 
-        for rule in &RULES {
-            let (score, signals) = score_category(issue, rule);
+        for (rule, extra) in RULES.iter().zip(&self.extras) {
+            let (score, signals) = score_category(issue, rule, extra);
             results.push((rule.category, score, signals));
         }
 
@@ -226,14 +305,20 @@ impl Classifier for RuleClassifier {
     }
 }
 
-fn score_category(issue: &Issue, rule: &CategoryRules) -> (f64, Vec<MatchedSignal>) {
+fn score_category(
+    issue: &Issue,
+    rule: &CategoryRules,
+    extra: &CategoryExtraRules,
+) -> (f64, Vec<MatchedSignal>) {
     let mut score = 0.0;
     let mut signals = Vec::new();
 
     // 1. Labels (strongest signal; cite exact label string).
     for (idx, label) in issue.labels.iter().enumerate() {
-        let normalized = label.trim().to_ascii_lowercase();
-        if rule.labels.contains(&normalized.as_str()) {
+        let normalized = normalize_label(label);
+        let matched = rule.labels.contains(&normalized.as_str())
+            || extra.labels.iter().any(|entry| entry == &normalized);
+        if matched {
             score += LABEL_WEIGHT;
             signals.push(MatchedSignal {
                 evidence: Evidence::new(issue.number, EvidenceField::Labels, label.as_str()),
@@ -255,6 +340,7 @@ fn score_category(issue: &Issue, rule: &CategoryRules) -> (f64, Vec<MatchedSigna
             weak_weight: TITLE_WEAK_WEIGHT,
         },
         rule,
+        extra,
         &mut signals,
     );
 
@@ -269,6 +355,7 @@ fn score_category(issue: &Issue, rule: &CategoryRules) -> (f64, Vec<MatchedSigna
             weak_weight: BODY_WEAK_WEIGHT,
         },
         rule,
+        extra,
         &mut signals,
     );
 
@@ -287,6 +374,7 @@ struct FieldSpec<'a> {
 fn score_text_field(
     spec: FieldSpec<'_>,
     rule: &CategoryRules,
+    extra: &CategoryExtraRules,
     signals: &mut Vec<MatchedSignal>,
 ) -> f64 {
     let FieldSpec {
@@ -313,7 +401,12 @@ fn score_text_field(
         }
     }
 
-    for &phrase in rule.strong_phrases {
+    for phrase in rule
+        .strong_phrases
+        .iter()
+        .copied()
+        .chain(extra.strong_phrases.iter().map(String::as_str))
+    {
         if let Some(span) = find_phrase_span(text, phrase) {
             score += strong_weight;
             signals.push(MatchedSignal {
@@ -325,7 +418,12 @@ fn score_text_field(
         }
     }
 
-    for &term in rule.strong_terms {
+    for term in rule
+        .strong_terms
+        .iter()
+        .copied()
+        .chain(extra.strong_terms.iter().map(String::as_str))
+    {
         if let Some(span) = find_stemmed_word_span(text, term) {
             score += strong_weight;
             signals.push(MatchedSignal {
@@ -541,5 +639,91 @@ mod tests {
             Some("took 12 seconds")
         );
         assert_eq!(find_duration_phrase("No duration mentioned."), None);
+    }
+
+    #[test]
+    fn extra_labels_and_keywords_classify_and_stay_isolated_by_category() {
+        let mut cfg = ClassifierConfig::default();
+        cfg.extra_labels.bug = vec!["  Sev:Critical  ".to_string()];
+        cfg.extra_keywords.bug = vec!["frobnicate".to_string(), "outage banner".to_string()];
+        cfg.extra_keywords.documentation = vec!["runbook".to_string()];
+        let clf = RuleClassifier::from_config(&cfg);
+
+        // Custom label matched case-insensitively with verbatim evidence quote.
+        let by_label = issue(30, "Misc item", "Neutral text.", &["sev:critical"]);
+        let c_label = clf.classify(&by_label);
+        assert_eq!(c_label.category, Category::Bug);
+        assert!(c_label.confidence >= 0.6);
+        assert!(c_label
+            .evidence
+            .iter()
+            .any(|e| e.field == EvidenceField::Labels && e.quote == "sev:critical"));
+        c_label.validate_against(&by_label).expect("verbatim label");
+
+        // Custom single-word keyword uses stemmed matching and stays verbatim.
+        let by_kw = issue(31, "Panel frobnicates on login", "Neutral text.", &[]);
+        let c_kw = clf.classify(&by_kw);
+        assert_eq!(c_kw.category, Category::Bug);
+        assert!(c_kw
+            .evidence
+            .iter()
+            .any(|e| e.field == EvidenceField::Title && e.quote == "frobnicates"));
+        c_kw.validate_against(&by_kw).expect("verbatim keyword");
+
+        // Custom multi-word phrase works verbatim.
+        let by_phrase = issue(32, "Outage Banner stuck", "Neutral text.", &[]);
+        let c_phrase = clf.classify(&by_phrase);
+        assert_eq!(c_phrase.category, Category::Bug);
+        assert!(c_phrase
+            .evidence
+            .iter()
+            .any(|e| e.field == EvidenceField::Title && e.quote == "Outage Banner"));
+        c_phrase
+            .validate_against(&by_phrase)
+            .expect("verbatim phrase");
+
+        // Category isolation: documentation keyword must not trigger bug.
+        let doc_only = issue(33, "Refresh runbook", "Neutral text.", &[]);
+        let c_doc = clf.classify(&doc_only);
+        assert_eq!(c_doc.category, Category::Documentation);
+        c_doc.validate_against(&doc_only).expect("verbatim doc");
+
+        // Default classifier does NOT have the custom rules.
+        let default_clf = RuleClassifier::new();
+        assert_eq!(default_clf.classify(&by_label).category, Category::Unknown);
+        assert_eq!(default_clf.classify(&by_kw).category, Category::Unknown);
+        assert_eq!(default_clf.classify(&by_phrase).category, Category::Unknown);
+        assert_eq!(default_clf.classify(&doc_only).category, Category::Unknown);
+    }
+
+    #[test]
+    fn from_config_default_matches_new_on_bundled_fixture() {
+        use crate::intake::fixture::FixtureSource;
+        use crate::intake::{FetchRequest, IssueSource};
+
+        let fixture_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join("issues.json");
+        let issues = FixtureSource::new(fixture_path)
+            .fetch(&FetchRequest::default())
+            .expect("fixture loads")
+            .issues;
+
+        let baseline = RuleClassifier::new();
+        let configured = RuleClassifier::from_config(&ClassifierConfig::default());
+        for item in &issues {
+            assert_eq!(baseline.classify(item), configured.classify(item));
+        }
+    }
+
+    #[test]
+    fn duplicate_builtin_extras_do_not_double_score() {
+        let mut cfg = ClassifierConfig::default();
+        cfg.extra_labels.bug = vec!["bug".to_string(), "BUG".to_string()];
+        cfg.extra_keywords.bug = vec!["crash".to_string(), "stack trace".to_string()];
+        let baseline = RuleClassifier::new();
+        let configured = RuleClassifier::from_config(&cfg);
+        let item = issue(40, "Crash report", "See stack trace.", &["bug"]);
+        assert_eq!(baseline.classify(&item), configured.classify(&item));
     }
 }

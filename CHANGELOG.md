@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Planning future improvements (see `README.md` roadmap and `docs/QUALITY.md`).
+### Added
+
+- Validated TOML configuration file support (`night-shift.toml` auto-discovery in the current directory and `--config <PATH>` flag) with CLI > config > defaults precedence (`src/config.rs`, `night-shift.example.toml`, `docs/CONFIGURATION.md`).
+- Configurable classifier confidence threshold and additive per-category extra labels and keywords/phrases (trimmed, case-insensitive labels; stemmed single-word keywords and multi-word phrases; verbatim evidence preserved).
+- Configurable duplicate similarity threshold and `max_suggestions` cap threaded through duplicate detection and `VerificationPolicy` / `PipelinePolicy`.
+- Deterministic config fingerprint appended to `state.json` `pipeline_version` for non-default triage settings so incompatible checkpoints fail cleanly with exit code `1`.
+- Configurable GitHub `api_base` (with origin-restricted `Authorization` header and `RedirectAuthHeaders::Never`) and `token_env` environment variable name.
 
 ## [0.1.0] - 2026-12-22
 

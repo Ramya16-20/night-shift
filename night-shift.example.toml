@@ -1,0 +1,37 @@
+# Example configuration for Night Shift Triage.
+# Copy to `night-shift.toml` in the working directory or pass via `--config <PATH>`.
+# Unknown keys are rejected. All settings shown below are defaults unless commented out.
+
+[classifier]
+# Minimum confidence required for an automatic suggestion (finite, 0.0..=1.0).
+min_confidence = 0.6
+
+[classifier.extra_labels]
+# Additional category labels (matched trimmed and case-insensitively).
+# Allowed keys: bug, enhancement, documentation, performance.
+# bug = ["defect", "severity:high"]
+# enhancement = ["idea"]
+# documentation = ["docs-needed"]
+# performance = ["latency"]
+
+[classifier.extra_keywords]
+# Additional strong keywords (single word, stemmed) or multi-word phrases.
+# Allowed keys: bug, enhancement, documentation, performance.
+# bug = ["segfault", "outage banner"]
+# enhancement = ["would love", "roadmap"]
+# documentation = ["runbook"]
+# performance = ["sluggish", "memory leak"]
+
+[duplicates]
+# Minimum weighted-Jaccard similarity score (finite, 0.0..=1.0).
+threshold = 0.35
+# Maximum duplicate suggestions emitted per issue (1..=100).
+max_suggestions = 3
+
+[github]
+# HTTPS GitHub REST API base URL (supports GitHub Enterprise, e.g. "https://github.example.com/api/v3").
+# Authorization headers are only ever sent to the matching origin.
+api_base = "https://api.github.com"
+# Name of the environment variable holding the optional API token.
+# Empty or whitespace-only values are treated as no token.
+token_env = "GITHUB_TOKEN"

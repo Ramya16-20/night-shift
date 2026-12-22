@@ -91,6 +91,7 @@ Subcommand: `night-shift triage [OPTIONS]`
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--config <PATH>` | auto-load `night-shift.toml` | Optional TOML config file (see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)) |
 | `--fixture <PATH>` | `fixtures/issues.json` | Offline JSON fixture path (conflicts with `--repo`) |
 | `--repo <OWNER/NAME>` | none | Read-only GitHub repository (conflicts with `--fixture`) |
 | `--state-dir <DIR>` | `.night-shift` | Directory for `state.json` and `log.jsonl` |
@@ -107,6 +108,15 @@ Subcommand: `night-shift triage [OPTIONS]`
 Exit codes: `0` success (or `--help`/`--version`), `1` runtime/state/intake
 error, `2` CLI misuse (invalid flags, durations, or cycle counts), and `75`
 simulated `--fail-after` interruption.
+
+## Configuration
+
+Night Shift supports an optional validated TOML config file (`night-shift.toml` in the
+current directory, or passed explicitly via `--config <PATH>`). Precedence is
+CLI flags > config file > built-in defaults. Configure classifier thresholds and extra
+labels/keywords, duplicate threshold/cap, and GitHub Enterprise `api_base` / `token_env`
+settings. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) and
+[`night-shift.example.toml`](night-shift.example.toml).
 
 ## Output files
 
