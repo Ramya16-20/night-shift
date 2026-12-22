@@ -155,13 +155,9 @@ impl Classifier for RuleClassifier {
         let mut results: Vec<(Category, f64, Vec<MatchedSignal>)> =
             Vec::with_capacity(CATEGORY_ORDER.len());
 
-        for category in CATEGORY_ORDER {
-            let rule = RULES
-                .iter()
-                .find(|r| r.category == category)
-                .expect("every category in CATEGORY_ORDER has rules");
+        for rule in &RULES {
             let (score, signals) = score_category(issue, rule);
-            results.push((category, score, signals));
+            results.push((rule.category, score, signals));
         }
 
         // Select winner using descending score, breaking ties by CATEGORY_ORDER.
@@ -422,6 +418,12 @@ mod tests {
             comments: 0,
             html_url: format!("https://github.com/example/repo/issues/{number}"),
         }
+    }
+
+    #[test]
+    fn rules_table_matches_category_order() {
+        let rule_categories: Vec<Category> = RULES.iter().map(|r| r.category).collect();
+        assert_eq!(rule_categories, CATEGORY_ORDER);
     }
 
     #[test]

@@ -75,7 +75,7 @@ report json: .night-shift-demo/resume/out\report.json
 EXIT_CODE=0
 ```
 
-Only the remaining 4 issues (`#103`–`#106`) are classified; `#101` and `#102`
+Only the remaining 4 issues (`#103` through `#106`) are classified; `#101` and `#102`
 are reused from `state.json`.
 
 ## 4. Idempotent rerun

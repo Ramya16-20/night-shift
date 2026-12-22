@@ -12,6 +12,8 @@
 //! restart/resume without duplicate work, idempotent replay, and demo/test
 //! `--fail-after` fault injection.
 
+#![forbid(unsafe_code)]
+
 pub mod classify;
 pub mod cli;
 pub mod duplicates;
@@ -138,7 +140,7 @@ pub fn format_analysis_report(fetched_line: &str, analyses: &[IssueAnalysis]) ->
     out
 }
 
-/// Run the CLI using the provided argument iterator (including argv[0]).
+/// Run the CLI using the provided argument iterator (including `argv[0]`).
 pub fn run<I, S>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = S>,
