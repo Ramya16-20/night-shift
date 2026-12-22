@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0/).
+
+## [Unreleased]
+
+- Planning future improvements (see `README.md` roadmap and `docs/QUALITY.md`).
+
+## [0.1.0] - 2026-12-22
+
+### Added
+
+- Rust CLI built with `clap` (`--help`, `--version`, and `triage` subcommand) with `#![forbid(unsafe_code)]` enforced in both crate roots and `Cargo.toml`.
+- Offline fixture intake (`fixtures/issues.json`) and read-only GitHub REST API intake (`ureq` v3) supporting `Link: rel="next"` pagination, PR filtering, `--since` filtering, conditional `ETag`/`304` requests, rate-limit error detection, and optional `GITHUB_TOKEN` restricted to `https://api.github.com`.
+- Deterministic text normalization (`src/normalize.rs`), rule-based classification (`RuleClassifier` with confidence `< 1.0` and verbatim evidence citations), and weighted-Jaccard duplicate detection against strictly earlier issue numbers.
+- Verification and human-review routing (`src/verify.rs`) checking verbatim evidence quotes, score bounds, policy thresholds, duplicate candidates, and closed-issue skipping.
+- Deterministic morning report output (`report.md` and `report.json`) with no timestamps or random identifiers.
+- Native Rust durable checkpointing (`state.json`, atomic temp-file + `sync_all` + rename), append-only event log (`log.jsonl`), content/basis hashing for restart/resume and idempotent replay, and `--fail-after` fault injection (exit code `75`).
+- Watch mode (`--watch`, `--interval`, `--duration`, `--cycles`) with cursor/ETag reuse, bounded rate-limit retry/backoff, and cycle event logging.
+- Offline test suite (`82 passed; 0 failed; 0 ignored`) covering unit, fixture, intake (mocked HTTP transport), classification/duplicate, verification/report, checkpoint/resume, CLI, and watch-mode behavior.
+- Documentation and local verification evidence in `README.md`, `docs/DEMOS.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, and `docs/OMEGA_INTEGRATION.md`, plus GitHub Actions CI workflow (`.github/workflows/ci.yml`).
+
+### Security
+
+- Strictly read-only dry-run behavior: no GitHub write code exists in the repository; all suggestions require human approval.
