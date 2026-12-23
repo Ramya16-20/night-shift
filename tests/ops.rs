@@ -1033,6 +1033,102 @@ fn list_supports_category_and_limit_filters() {
 }
 
 #[test]
+fn list_supports_confidence_and_duplicate_filters() {
+    let temp = TempDir::new("list-quality-filters");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let high_confidence = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-confidence",
+        "0.8",
+        "--json",
+    ]);
+    assert_eq!(
+        high_confidence.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&high_confidence.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&high_confidence.stdout).unwrap();
+    assert_eq!(parsed["shown"], Value::from(3));
+    let numbers = parsed["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers, vec![101, 102, 103]);
+
+    let zero = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-confidence",
+        "0",
+        "--json",
+    ]);
+    assert_eq!(zero.status.code(), Some(0));
+    let zero_json: Value = serde_json::from_slice(&zero.stdout).unwrap();
+    assert_eq!(zero_json["shown"], Value::from(6));
+
+    let duplicates = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-duplicates",
+        "--json",
+    ]);
+    assert_eq!(duplicates.status.code(), Some(0));
+    let dup_json: Value = serde_json::from_slice(&duplicates.stdout).unwrap();
+    assert_eq!(dup_json["shown"], Value::from(1));
+    assert_eq!(dup_json["issues"][0]["number"], Value::from(102));
+    assert_eq!(dup_json["issues"][0]["duplicate_count"], Value::from(1));
+
+    let combined = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-duplicates",
+        "--min-confidence",
+        "0.8",
+        "--json",
+    ]);
+    assert_eq!(combined.status.code(), Some(0));
+    let combined_json: Value = serde_json::from_slice(&combined.stdout).unwrap();
+    assert_eq!(combined_json["shown"], Value::from(1));
+
+    let combined_empty = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-duplicates",
+        "--category",
+        "documentation",
+    ]);
+    assert_eq!(combined_empty.status.code(), Some(0));
+    let empty_text = String::from_utf8(combined_empty.stdout).unwrap();
+    assert!(
+        empty_text.contains("issues: 6 (shown 0; suggested=4 needs_review=1 skipped=1)"),
+        "{empty_text}"
+    );
+
+    for bad in ["-0.1", "1.1", "nan", "abc"] {
+        let invalid = run_cli(&[
+            "list",
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--min-confidence",
+            bad,
+        ]);
+        assert_eq!(invalid.status.code(), Some(2), "input {bad} should fail");
+    }
+}
+
+#[test]
 fn list_sanitizes_control_characters_and_handles_missing_issue_payloads() {
     let temp = TempDir::new("list-legacy");
     let state_dir = temp.path.join("state");
