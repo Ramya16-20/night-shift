@@ -4063,6 +4063,132 @@ fn history_filters_recent_events_by_time_window() {
 }
 
 #[test]
+fn history_excludes_summary_text_matches_from_recent_list() {
+    let temp = TempDir::new("history-exclude-search");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let excluded = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-search",
+        "TOTAL_RECORDS",
+        "--limit",
+        "30",
+        "--json",
+    ]);
+    assert_eq!(
+        excluded.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&excluded.stderr)
+    );
+    let excluded_json: Value = serde_json::from_slice(&excluded.stdout).unwrap();
+    // Full-log totals and counts remain unchanged by recent-list exclusions.
+    assert_eq!(excluded_json["total_events"], Value::from(14));
+    assert_eq!(excluded_json["counts"].as_array().unwrap().len(), 4);
+    let events = excluded_json["events"].as_array().unwrap();
+    assert_eq!(events.len(), 8, "{excluded_json}");
+    assert!(events.iter().all(|entry| !entry["summary"]
+        .as_str()
+        .unwrap()
+        .to_lowercase()
+        .contains("total_records")));
+
+    // Exclude-search matches case-insensitively and wins over --search.
+    let both = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "number=#103",
+        "--exclude-search",
+        "number=#103",
+        "--json",
+    ]);
+    assert_eq!(both.status.code(), Some(0));
+    let both_json: Value = serde_json::from_slice(&both.stdout).unwrap();
+    assert_eq!(both_json["events"], serde_json::json!([]));
+
+    let combined = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "checkpoint_saved",
+        "--exclude-search",
+        "total_records",
+        "--json",
+    ]);
+    assert_eq!(combined.status.code(), Some(0));
+    let combined_json: Value = serde_json::from_slice(&combined.stdout).unwrap();
+    assert_eq!(combined_json["events"], serde_json::json!([]));
+
+    // Limit applies after exclusions; unmatched text leaves all events visible.
+    let limited = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-search",
+        "total_records",
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(limited.status.code(), Some(0));
+    let limited_json: Value = serde_json::from_slice(&limited.stdout).unwrap();
+    let limited_events = limited_json["events"].as_array().unwrap();
+    assert_eq!(limited_events.len(), 2);
+    assert!(limited_events
+        .iter()
+        .all(|entry| !entry["summary"].as_str().unwrap().contains("total_records")));
+
+    let unmatched = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-search",
+        "no-such-summary-text",
+        "--limit",
+        "30",
+        "--json",
+    ]);
+    assert_eq!(unmatched.status.code(), Some(0));
+    let unmatched_json: Value = serde_json::from_slice(&unmatched.stdout).unwrap();
+    assert_eq!(unmatched_json["events"].as_array().unwrap().len(), 14);
+
+    // The gate still inspects the full log even when the excluded text is gated.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-search",
+        "total_records",
+        "--fail-on-event",
+        "checkpoint_saved",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 14"), "{gated_text}");
+    assert!(gated_text.contains("recent (8):"), "{gated_text}");
+    let recent_section = gated_text.split("recent (8):").nth(1).unwrap();
+    assert!(!recent_section.contains("total_records"), "{gated_text}");
+
+    let missing_value = run_cli(&["history", "--exclude-search"]);
+    assert_eq!(missing_value.status.code(), Some(2));
+    assert!(missing_value.stdout.is_empty());
+
+    assert_eq!(
+        fs::read(state_dir.join(LOG_FILE)).unwrap(),
+        log_before,
+        "history must not modify the log"
+    );
+}
+
+#[test]
 fn history_excludes_watch_cycle_events_from_recent_list() {
     let temp = TempDir::new("history-exclude-cycle");
     let state_dir = temp.path.join("state");
