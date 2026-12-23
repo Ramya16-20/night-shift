@@ -1,0 +1,30 @@
+---
+source: tests/snapshots.rs
+expression: summary
+---
+issue #101 category=bug confidence=0.8276
+  evidence [labels]: "bug"
+  evidence [title]: "Crash"
+  evidence [body]: "Steps to reproduce"
+  evidence [body]: "index out of bounds"
+issue #102 category=bug confidence=0.8276
+  evidence [labels]: "bug"
+  evidence [title]: "crashes"
+  evidence [body]: "crashes"
+  evidence [body]: "index out of bounds"
+  duplicate #102 -> #101 similarity=0.5000 shared=app,bound,crash,filter,index,overdue,report,save,step
+issue #103 category=enhancement confidence=0.8387
+  evidence [labels]: "enhancement"
+  evidence [title]: "Add"
+  evidence [title]: "export"
+  evidence [body]: "would help"
+issue #104 category=documentation confidence=0.7929
+  evidence [labels]: "documentation"
+  evidence [title]: "README"
+  evidence [title]: "quickstart"
+  evidence [body]: "quickstart"
+issue #105 category=unknown confidence=0.1750
+issue #106 category=performance confidence=0.7826
+  evidence [labels]: "performance"
+  evidence [title]: "takes several minutes"
+  evidence [body]: "takes over four minutes"

@@ -1,0 +1,11 @@
+---
+source: tests/snapshots.rs
+expression: csv1
+---
+number,title,url,state,decision,category,confidence,duplicate_of,duplicate_similarity,review_reasons,evidence_count
+101,Crash when saving a filtered report,https://github.com/example/night-shift/issues/101,open,suggested,bug,0.83,,,,4
+102,App crashes saving report with Overdue filter,https://github.com/example/night-shift/issues/102,open,suggested,bug,0.83,101,0.50,,4
+103,Add CSV export for the morning report,https://github.com/example/night-shift/issues/103,open,suggested,enhancement,0.84,,,,4
+104,README quickstart has the wrong binary name,https://github.com/example/night-shift/issues/104,open,suggested,documentation,0.79,,,,4
+105,It broke again,https://github.com/example/night-shift/issues/105,open,needs_review,unknown,0.17,,,classification confidence 0.17 is below minimum threshold 0.60; classification category is unknown; classification has no evidence citations,0
+106,Triage run takes several minutes on large repositories,https://github.com/example/night-shift/issues/106,closed,skipped,performance,0.78,,,issue is closed,3

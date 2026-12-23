@@ -1,0 +1,388 @@
+---
+source: tests/snapshots.rs
+expression: html1
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Shift Morning Report</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --surface-alt: #f0f3f7;
+  --border: #d8dee6;
+  --text: #1b2430;
+  --muted: #5a6676;
+  --accent: #2563eb;
+  --ok-bg: #e7f6ec;
+  --ok-fg: #146338;
+  --warn-bg: #fef3dc;
+  --warn-fg: #8a5200;
+  --skip-bg: #eef1f5;
+  --skip-fg: #4b5563;
+  --dup-bg: #efeafd;
+  --dup-fg: #5432a8;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f141b;
+    --surface: #171e27;
+    --surface-alt: #1f2834;
+    --border: #2c3747;
+    --text: #e6ecf2;
+    --muted: #98a6b8;
+    --accent: #60a5fa;
+    --ok-bg: #123322;
+    --ok-fg: #7ae0a5;
+    --warn-bg: #3b2a0e;
+    --warn-fg: #f7c46c;
+    --skip-bg: #232c38;
+    --skip-fg: #b6c2d2;
+    --dup-bg: #261d45;
+    --dup-fg: #c2b0ff;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+.wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 44px; }
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+h1 { margin: 0 0 6px; font-size: 1.6rem; letter-spacing: -0.02em; }
+.source { margin: 0; color: var(--muted); font-size: 0.92rem; }
+code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--surface-alt);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stat-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.stat-value { font-size: 1.65rem; font-variant-numeric: tabular-nums; }
+.stat-suggested .stat-value { color: var(--ok-fg); }
+.stat-review .stat-value { color: var(--warn-fg); }
+.stat-skipped .stat-value { color: var(--skip-fg); }
+.stat-duplicate .stat-value { color: var(--dup-fg); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.filter-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.filter-btn:hover { border-color: var(--accent); }
+.filter-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.filter-btn .pill {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.18);
+}
+.filter-btn.active .pill { background: rgba(255, 255, 255, 0.25); }
+.issues { display: flex; flex-direction: column; gap: 14px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.card-suggested { border-left-color: var(--ok-fg); }
+.card-needs_review { border-left-color: var(--warn-fg); }
+.card-skipped { border-left-color: var(--skip-fg); }
+.card[hidden] { display: none; }
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.card-title-row { display: flex; align-items: baseline; gap: 8px; flex: 1 1 320px; }
+.issue-num { font-family: var(--mono); font-weight: 700; color: var(--muted); }
+.issue-title { margin: 0; font-size: 1.05rem; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge-mode { background: var(--ok-bg); color: var(--ok-fg); border: 1px solid var(--border); }
+.badge-suggested { background: var(--ok-bg); color: var(--ok-fg); }
+.badge-needs_review { background: var(--warn-bg); color: var(--warn-fg); }
+.badge-skipped { background: var(--skip-bg); color: var(--skip-fg); }
+.badge-dup { background: var(--dup-bg); color: var(--dup-fg); }
+.badge-state, .badge-cat, .badge-conf { background: var(--surface-alt); color: var(--text); }
+.badge-conf { font-family: var(--mono); }
+.meta-line { margin: 6px 0 12px; font-size: 0.85rem; word-break: break-all; }
+.issue-link, .ref-link { color: var(--accent); text-decoration: none; }
+.issue-link:hover, .ref-link:hover { text-decoration: underline; }
+span.issue-link, span.ref-link { color: var(--muted); }
+.block { margin-top: 12px; }
+.block h3 {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.block ul { margin: 0; padding-left: 18px; }
+.block li { margin-bottom: 6px; }
+.evidence-list blockquote {
+  display: inline;
+  margin: 0;
+  padding: 1px 6px;
+  background: var(--surface-alt);
+  border-left: 2px solid var(--border);
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+.block-reasons li { color: var(--warn-fg); }
+.card-skipped .block-reasons li { color: var(--muted); }
+.dup-head { margin-bottom: 4px; }
+.muted { color: var(--muted); margin: 0; font-size: 0.9rem; }
+.empty {
+  text-align: center;
+  padding: 28px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+.footer {
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.88rem;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .wrap { padding: 18px 14px 32px; }
+  .card { padding: 14px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="header">
+<div>
+<h1>Night Shift Morning Report</h1>
+<p class="source">Source: <code>fixture fixtures/issues.json</code></p>
+</div>
+<span class="badge badge-mode">Dry-run &middot; read-only</span>
+</header>
+<section class="summary" aria-label="Summary">
+<div class="stat stat-neutral"><span class="stat-label">Issues fetched</span><strong class="stat-value">6</strong></div>
+<div class="stat stat-suggested"><span class="stat-label">Suggested</span><strong class="stat-value">4</strong></div>
+<div class="stat stat-review"><span class="stat-label">Needs review</span><strong class="stat-value">1</strong></div>
+<div class="stat stat-skipped"><span class="stat-label">Skipped</span><strong class="stat-value">1</strong></div>
+<div class="stat stat-duplicate"><span class="stat-label">Duplicate suggestions</span><strong class="stat-value">1</strong></div>
+</section>
+<nav class="filters" role="tablist" aria-label="Filter issues">
+<button type="button" class="filter-btn active" role="tab" aria-selected="true" data-filter="all">All <span class="pill">6</span></button>
+<button type="button" class="filter-btn" role="tab" aria-selected="false" data-filter="suggested">Suggested <span class="pill">4</span></button>
+<button type="button" class="filter-btn" role="tab" aria-selected="false" data-filter="needs_review">Needs review <span class="pill">1</span></button>
+<button type="button" class="filter-btn" role="tab" aria-selected="false" data-filter="skipped">Skipped <span class="pill">1</span></button>
+<button type="button" class="filter-btn" role="tab" aria-selected="false" data-filter="duplicates">Duplicates <span class="pill">1</span></button>
+</nav>
+<main id="issues" class="issues">
+<article class="card card-suggested" data-group="suggested" data-has-dup="false">
+<div class="card-head">
+<div class="card-title-row">
+<span class="issue-num">#101</span> <h2 class="issue-title">Crash when saving a filtered report</h2>
+</div>
+<div class="badges"><span class="badge badge-suggested">Suggested</span><span class="badge badge-state">open</span><span class="badge badge-cat">bug</span><span class="badge badge-conf">conf 0.83</span></div>
+</div>
+<div class="meta-line"><a class="issue-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">https://github.com/example/night-shift/issues/101</a></div>
+<div class="block">
+<h3>Evidence</h3>
+<ul class="evidence-list"><li><a class="ref-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">#101</a> <code>labels</code>: <blockquote>bug</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">#101</a> <code>title</code>: <blockquote>Crash</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">#101</a> <code>body</code>: <blockquote>Steps to reproduce</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">#101</a> <code>body</code>: <blockquote>index out of bounds</blockquote></li>
+</ul>
+</div>
+</article>
+<article class="card card-suggested" data-group="suggested" data-has-dup="true">
+<div class="card-head">
+<div class="card-title-row">
+<span class="issue-num">#102</span> <h2 class="issue-title">App crashes saving report with Overdue filter</h2>
+</div>
+<div class="badges"><span class="badge badge-suggested">Suggested</span><span class="badge badge-state">open</span><span class="badge badge-cat">bug</span><span class="badge badge-conf">conf 0.83</span></div>
+</div>
+<div class="meta-line"><a class="issue-link" href="https://github.com/example/night-shift/issues/102" target="_blank" rel="noopener noreferrer">https://github.com/example/night-shift/issues/102</a></div>
+<div class="block">
+<h3>Evidence</h3>
+<ul class="evidence-list"><li><a class="ref-link" href="https://github.com/example/night-shift/issues/102" target="_blank" rel="noopener noreferrer">#102</a> <code>labels</code>: <blockquote>bug</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/102" target="_blank" rel="noopener noreferrer">#102</a> <code>title</code>: <blockquote>crashes</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/102" target="_blank" rel="noopener noreferrer">#102</a> <code>body</code>: <blockquote>crashes</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/102" target="_blank" rel="noopener noreferrer">#102</a> <code>body</code>: <blockquote>index out of bounds</blockquote></li>
+</ul>
+</div>
+<div class="block block-dup">
+<h3>Duplicate candidates</h3>
+<ul class="dup-list"><li><div class="dup-head">Possible duplicate of <a class="ref-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">#101</a> <span class="badge badge-dup">similarity 0.50</span> <span class="muted">shared: <code>app</code>, <code>bound</code>, <code>crash</code>, <code>filter</code>, <code>index</code>, <code>overdue</code>, <code>report</code>, <code>save</code>, <code>step</code></span></div><ul class="evidence-list"><li><a class="ref-link" href="https://github.com/example/night-shift/issues/102" target="_blank" rel="noopener noreferrer">#102</a> <code>title</code>: <blockquote>App crashes saving report with Overdue filter</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/102" target="_blank" rel="noopener noreferrer">#102</a> <code>body</code>: <blockquote>When I filter reports to Overdue and click Save, the application crashes with an index out of bounds error. Same steps as reported before.</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">#101</a> <code>title</code>: <blockquote>Crash when saving a filtered report</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/101" target="_blank" rel="noopener noreferrer">#101</a> <code>body</code>: <blockquote>The app exits with an index out of bounds panic.</blockquote></li>
+</ul></li>
+</ul>
+</div>
+</article>
+<article class="card card-suggested" data-group="suggested" data-has-dup="false">
+<div class="card-head">
+<div class="card-title-row">
+<span class="issue-num">#103</span> <h2 class="issue-title">Add CSV export for the morning report</h2>
+</div>
+<div class="badges"><span class="badge badge-suggested">Suggested</span><span class="badge badge-state">open</span><span class="badge badge-cat">enhancement</span><span class="badge badge-conf">conf 0.84</span></div>
+</div>
+<div class="meta-line"><a class="issue-link" href="https://github.com/example/night-shift/issues/103" target="_blank" rel="noopener noreferrer">https://github.com/example/night-shift/issues/103</a></div>
+<div class="block">
+<h3>Evidence</h3>
+<ul class="evidence-list"><li><a class="ref-link" href="https://github.com/example/night-shift/issues/103" target="_blank" rel="noopener noreferrer">#103</a> <code>labels</code>: <blockquote>enhancement</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/103" target="_blank" rel="noopener noreferrer">#103</a> <code>title</code>: <blockquote>Add</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/103" target="_blank" rel="noopener noreferrer">#103</a> <code>title</code>: <blockquote>export</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/103" target="_blank" rel="noopener noreferrer">#103</a> <code>body</code>: <blockquote>would help</blockquote></li>
+</ul>
+</div>
+</article>
+<article class="card card-suggested" data-group="suggested" data-has-dup="false">
+<div class="card-head">
+<div class="card-title-row">
+<span class="issue-num">#104</span> <h2 class="issue-title">README quickstart has the wrong binary name</h2>
+</div>
+<div class="badges"><span class="badge badge-suggested">Suggested</span><span class="badge badge-state">open</span><span class="badge badge-cat">documentation</span><span class="badge badge-conf">conf 0.79</span></div>
+</div>
+<div class="meta-line"><a class="issue-link" href="https://github.com/example/night-shift/issues/104" target="_blank" rel="noopener noreferrer">https://github.com/example/night-shift/issues/104</a></div>
+<div class="block">
+<h3>Evidence</h3>
+<ul class="evidence-list"><li><a class="ref-link" href="https://github.com/example/night-shift/issues/104" target="_blank" rel="noopener noreferrer">#104</a> <code>labels</code>: <blockquote>documentation</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/104" target="_blank" rel="noopener noreferrer">#104</a> <code>title</code>: <blockquote>README</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/104" target="_blank" rel="noopener noreferrer">#104</a> <code>title</code>: <blockquote>quickstart</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/104" target="_blank" rel="noopener noreferrer">#104</a> <code>body</code>: <blockquote>quickstart</blockquote></li>
+</ul>
+</div>
+</article>
+<article class="card card-needs_review" data-group="needs_review" data-has-dup="false">
+<div class="card-head">
+<div class="card-title-row">
+<span class="issue-num">#105</span> <h2 class="issue-title">It broke again</h2>
+</div>
+<div class="badges"><span class="badge badge-needs_review">Needs review</span><span class="badge badge-state">open</span><span class="badge badge-cat">unknown</span><span class="badge badge-conf">conf 0.17</span></div>
+</div>
+<div class="meta-line"><a class="issue-link" href="https://github.com/example/night-shift/issues/105" target="_blank" rel="noopener noreferrer">https://github.com/example/night-shift/issues/105</a></div>
+<div class="block block-reasons">
+<h3>Review reasons</h3><ul>
+<li>classification confidence 0.17 is below minimum threshold 0.60</li>
+<li>classification category is unknown</li>
+<li>classification has no evidence citations</li>
+</ul>
+</div>
+<div class="block">
+<h3>Evidence</h3>
+<p class="muted">None</p>
+</div>
+</article>
+<article class="card card-skipped" data-group="skipped" data-has-dup="false">
+<div class="card-head">
+<div class="card-title-row">
+<span class="issue-num">#106</span> <h2 class="issue-title">Triage run takes several minutes on large repositories</h2>
+</div>
+<div class="badges"><span class="badge badge-skipped">Skipped</span><span class="badge badge-state">closed</span><span class="badge badge-cat">performance</span><span class="badge badge-conf">conf 0.78</span></div>
+</div>
+<div class="meta-line"><a class="issue-link" href="https://github.com/example/night-shift/issues/106" target="_blank" rel="noopener noreferrer">https://github.com/example/night-shift/issues/106</a></div>
+<div class="block block-reasons">
+<h3>Skip reason</h3><ul>
+<li>issue is closed</li>
+</ul>
+</div>
+<div class="block">
+<h3>Evidence</h3>
+<ul class="evidence-list"><li><a class="ref-link" href="https://github.com/example/night-shift/issues/106" target="_blank" rel="noopener noreferrer">#106</a> <code>labels</code>: <blockquote>performance</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/106" target="_blank" rel="noopener noreferrer">#106</a> <code>title</code>: <blockquote>takes several minutes</blockquote></li>
+<li><a class="ref-link" href="https://github.com/example/night-shift/issues/106" target="_blank" rel="noopener noreferrer">#106</a> <code>body</code>: <blockquote>takes over four minutes</blockquote></li>
+</ul>
+</div>
+</article>
+<p id="empty-filter" class="empty" hidden>No issues match this filter.</p>
+</main>
+<footer class="footer"><p>Dry-run: read-only; no GitHub changes were made.</p></footer>
+</div>
+<script>
+(function () {
+  var buttons = document.querySelectorAll('.filter-btn');
+  var cards = document.querySelectorAll('#issues .card');
+  var empty = document.getElementById('empty-filter');
+  function applyFilter(filter) {
+    var shown = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var match =
+        filter === 'all' ||
+        (filter === 'duplicates' ? card.getAttribute('data-has-dup') === 'true' : card.getAttribute('data-group') === filter);
+      card.hidden = !match;
+      if (match) shown++;
+    }
+    if (empty) empty.hidden = shown > 0 || cards.length === 0;
+    for (var j = 0; j < buttons.length; j++) {
+      var active = buttons[j].getAttribute('data-filter') === filter;
+      buttons[j].classList.toggle('active', active);
+      buttons[j].setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  }
+  for (var k = 0; k < buttons.length; k++) {
+    buttons[k].addEventListener('click', function () {
+      applyFilter(this.getAttribute('data-filter'));
+    });
+  }
+})();
+</script>
+</body>
+</html>

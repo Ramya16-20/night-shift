@@ -1,0 +1,78 @@
+---
+source: tests/snapshots.rs
+expression: md1
+---
+# Night Shift Morning Report
+
+- Source: `fixture fixtures/issues.json`
+- Mode: dry-run (read-only; no GitHub changes made)
+- Issues fetched: 6
+- Suggested: 4
+- Needs human review: 1
+- Skipped: 1
+- Duplicate suggestions: 1
+
+## Suggested
+
+### #101 Crash when saving a filtered report
+- Issue: https://github.com/example/night-shift/issues/101
+- Proposed label/category: `bug` (confidence: 0.83)
+- Evidence:
+  - [#101](https://github.com/example/night-shift/issues/101) `labels`: "bug"
+  - [#101](https://github.com/example/night-shift/issues/101) `title`: "Crash"
+  - [#101](https://github.com/example/night-shift/issues/101) `body`: "Steps to reproduce"
+  - [#101](https://github.com/example/night-shift/issues/101) `body`: "index out of bounds"
+
+### #102 App crashes saving report with Overdue filter
+- Issue: https://github.com/example/night-shift/issues/102
+- Proposed label/category: `bug` (confidence: 0.83)
+- Evidence:
+  - [#102](https://github.com/example/night-shift/issues/102) `labels`: "bug"
+  - [#102](https://github.com/example/night-shift/issues/102) `title`: "crashes"
+  - [#102](https://github.com/example/night-shift/issues/102) `body`: "crashes"
+  - [#102](https://github.com/example/night-shift/issues/102) `body`: "index out of bounds"
+- Duplicate suggestions:
+  - Possible duplicate of [#101](https://github.com/example/night-shift/issues/101) (similarity: 0.50; shared terms: `app`, `bound`, `crash`, `filter`, `index`, `overdue`, `report`, `save`, `step`)
+    - [#102](https://github.com/example/night-shift/issues/102) `title`: "App crashes saving report with Overdue filter"
+    - [#102](https://github.com/example/night-shift/issues/102) `body`: "When I filter reports to Overdue and click Save, the application crashes with an index out of bounds error. Same steps as reported before."
+    - [#101](https://github.com/example/night-shift/issues/101) `title`: "Crash when saving a filtered report"
+    - [#101](https://github.com/example/night-shift/issues/101) `body`: "The app exits with an index out of bounds panic."
+
+### #103 Add CSV export for the morning report
+- Issue: https://github.com/example/night-shift/issues/103
+- Proposed label/category: `enhancement` (confidence: 0.84)
+- Evidence:
+  - [#103](https://github.com/example/night-shift/issues/103) `labels`: "enhancement"
+  - [#103](https://github.com/example/night-shift/issues/103) `title`: "Add"
+  - [#103](https://github.com/example/night-shift/issues/103) `title`: "export"
+  - [#103](https://github.com/example/night-shift/issues/103) `body`: "would help"
+
+### #104 README quickstart has the wrong binary name
+- Issue: https://github.com/example/night-shift/issues/104
+- Proposed label/category: `documentation` (confidence: 0.79)
+- Evidence:
+  - [#104](https://github.com/example/night-shift/issues/104) `labels`: "documentation"
+  - [#104](https://github.com/example/night-shift/issues/104) `title`: "README"
+  - [#104](https://github.com/example/night-shift/issues/104) `title`: "quickstart"
+  - [#104](https://github.com/example/night-shift/issues/104) `body`: "quickstart"
+
+## Needs human review
+
+### #105 It broke again
+- Issue: https://github.com/example/night-shift/issues/105
+- Reasons:
+  - classification confidence 0.17 is below minimum threshold 0.60
+  - classification category is unknown
+  - classification has no evidence citations
+- Classification attempt: `unknown` (confidence: 0.17)
+- Evidence: none
+
+## Skipped
+
+### #106 Triage run takes several minutes on large repositories
+- Issue: https://github.com/example/night-shift/issues/106
+- Reason: issue is closed
+
+---
+
+Dry-run: no GitHub changes were made, and all suggestions require human approval.

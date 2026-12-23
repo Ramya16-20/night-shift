@@ -6,7 +6,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.85-orange.svg)](Cargo.toml)
 
-> **Status note:** Local checks pass (`144` tests on `rustc 1.100.1`). Remote GitHub Actions execution for [`.github/workflows/ci.yml`](.github/workflows/ci.yml) is pending, and while `Cargo.toml` declares `rust-version = "1.85"`, the MSRV 1.85 toolchain has not yet been verified locally.
+> **Status note:** Local checks pass (`168` tests on `rustc 1.100.1`). Remote GitHub Actions execution for [`.github/workflows/ci.yml`](.github/workflows/ci.yml) is pending, and while `Cargo.toml` declares `rust-version = "1.85"`, the MSRV 1.85 toolchain has not yet been verified locally.
 
 ## Why Night Shift
 
@@ -303,10 +303,10 @@ cargo test
 
 On Windows PowerShell, set `$env:RUSTDOCFLAGS = "-D warnings"` before `cargo doc --no-deps`.
 
-The local offline suite passes **144 tests** (`0` failed, `0` ignored):
+The local offline suite passes **168 tests** (`0` failed, `0` ignored):
 
 - Unit tests (`src/` / `lib`): **74**
-- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `fixtures` (4), `intake` (11), `llm` (3), `ops` (8), `perf` (6), `triage` (4), `verify_report` (4), `watch` (4)
+- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (8), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
 
 CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` on `ubuntu-latest` for every push and pull request. See [`docs/QUALITY.md`](docs/QUALITY.md), [`docs/EVIDENCE.md`](docs/EVIDENCE.md), and [`docs/DEMOS.md`](docs/DEMOS.md) for historical captured evidence and checks.
 
@@ -345,7 +345,7 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `cargo f
 ├── examples/benchmark.rs    # Synthetic DuplicateIndex benchmark
 ├── fixtures/issues.json     # Offline 6-issue demo fixture
 ├── src/                     # Library, CLI, pipeline, classifiers, state, reports, ops
-└── tests/                   # 11 integration test suites (70 tests + 74 lib unit tests)
+└── tests/                   # 14 integration test suites (94 tests + 74 lib unit tests) + snapshots/
 ```
 
 ## Documentation index

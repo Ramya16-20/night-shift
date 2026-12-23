@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added Architecture Decision Records (`docs/adr/0001` through `0006`) and index (`docs/adr/README.md`).
 - Added historical-capture cross-link notes to `docs/DEMOS.md`, `docs/EVIDENCE.md`, and `docs/QUALITY.md`.
 
+### Tests
+
+- Added `proptest = "1"` and `insta = "1"` under `[dev-dependencies]` (no runtime dependencies added) to harden offline verification.
+- Added property-based tests in `tests/properties.rs` (11 tests) covering Unicode normalization invariants, weighted-Jaccard similarity symmetry/bounds/`DuplicateIndex` equivalence, content and basis hashing, `StateSnapshot` round-trips, CSV quoting/formula safety, and HTML XSS/URL filtering.
+- Added `insta` snapshot tests in `tests/snapshots.rs` (5 tests, committed snapshots in `tests/snapshots/`) covering fixture Markdown, JSON, CSV, and HTML reports plus classifications and duplicate summaries.
+- Added targeted edge-case tests in `tests/edge_cases.rs` (8 tests) covering Unicode/emoji/CJK pipelines, CSV injection variants, 100k+ char multibyte inputs and LLM prompt truncation, empty/nested-unknown config files, `--jobs` CLI override, state compatibility errors, single-issue resume invalidation, and `--watch --cycles 0`.
+- Updated local test count to `168` passed (`74` lib unit tests + `94` integration tests across 14 suites).
+
 ## [0.1.0] - 2026-12-22
 
 ### Added
