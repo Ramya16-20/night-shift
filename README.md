@@ -8,7 +8,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`176` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, and `list` commands). GitHub Actions CI passed on `main` on 2026-12-23 — including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` — and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
+> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`176` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, and `list` commands). GitHub Actions CI passed on `main` on 2026-12-23 — including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` — with the post-release tree verified in [CI run `51270735517`](https://github.com/Ramya16-20/night-shift/actions/runs/51270735517), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 

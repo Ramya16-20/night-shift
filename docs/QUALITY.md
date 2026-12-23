@@ -111,6 +111,7 @@ Tag-triggered release archives and SHA-256 checksums are configured in
 ## Verified on GitHub Actions (`0.2.0`, 2026-12-23)
 
 - **CI on `main`** (run [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971), `success`): all five jobs passed — `check` (fmt, clippy, rustdoc with warnings denied, tests), `test-matrix` on `ubuntu-latest`, `windows-latest`, and `macos-latest`, `msrv` on Rust `1.88.0`, `coverage` (`cargo-llvm-cov` LCOV artifact), and `deny` (`cargo-deny` reading `deny.toml`).
+- **Post-release CI on `main`** (run [`51270735517`](https://github.com/Ramya16-20/night-shift/actions/runs/51270735517), commit `1e8d1fc`, `success`): all five jobs passed for the 176-test post-`0.2.0` tree (including `test-matrix` on Linux, Windows, and macOS, `msrv` `1.88.0`, coverage, and `cargo-deny`).
 - **Release `v0.2.0`** (run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373), `success`): all four target builds and `Publish GitHub Release` succeeded. The [v0.2.0 release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) contains archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, each with a matching `SHA256SUMS-*.txt` file.
 
 ## Not run locally / pending external checks
