@@ -153,9 +153,6 @@ Actions runs above):
   verified offline via a scripted fake transport (`tests/llm.rs`) only.
 - **Real six-hour wall-clock watch run**: watch mode is verified via short
   fixture runs and fake-clock unit tests only.
-- **Tirion build**: the CLI is installed; a build session is still pending.
-  The separate Omega fixture and restart test passed; see
-  [`OMEGA_INTEGRATION.md`](OMEGA_INTEGRATION.md).
 
 ## Known limitations
 

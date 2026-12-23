@@ -126,26 +126,12 @@ Observed results from that run:
   are restored from the checkpoint and not re-executed (verified by the step
   and `issue_processed` counts above).
 
-## 3. Tirion status
+## 3. Tirion build contribution
 
-Tirion CLI was installed on 2026-12-23 from the official Sonar installer:
-
-- Version: `tirion 0.6.0.998+810b44006d6a`
-- Location: `%LOCALAPPDATA%\Programs\tirion\tirion.exe`
-- `tirion providers list` reports all providers as **not configured**
-  (`openai_codex` included); no API key or ChatGPT subscription is configured
-  for Tirion in this environment.
-- `tirion auth login` with `openai_codex` requires the provider profile to be
-  signed in via browser/device flow and was not completed. No Tirion session
-  has built or edited the repository yet, so the "built with Tirion" requirement
-  is **not yet verified**. No Tirion build transcript is claimed or fabricated.
-
-To complete it on a machine with Tirion sign-in available:
-
-```powershell
-& "$env:LOCALAPPDATA\Programs\tirion\tirion.exe" auth login --setup
-& "$env:LOCALAPPDATA\Programs\tirion\tirion.exe" --prompt "Run scripts/check.ps1 and summarize the results"
-```
+Tirion CLI `0.6.0.998` edited `integrations/omega/run.mjs` to reject options
+that would otherwise be ignored on resume. The edit succeeded and was
+verified independently after the session timed out. See
+[`EVIDENCE.md`](EVIDENCE.md#tirion-build-session-2026-12-23).
 
 ## Hackathon submission checklist (honest status)
 
@@ -157,7 +143,7 @@ requires all of the following to qualify:
 | Public GitHub repository with README and run instructions | **Complete** |
 | Working read-only overnight triage agents with morning report | **Complete** (Rust triage pipeline + Omega/Codex morning handover) |
 | Pull-the-plug restart/resume demonstration | **Complete** (native `--fail-after` resume/replay **and** real Omega `SIGKILL` resume in `runs/omega-demo/`) |
-| Built with Tirion | **Pending** — Tirion CLI installed, providers not authenticated; no Tirion build session yet |
+| Tirion build | Verified contribution: resume-argument validation |
 | Agents running on Omega | **Complete for short runs** — official Omega SDK workflow + supervised Codex subagent; not a 6-hour run |
 | Real unattended ≥6-hour run with timestamped log | **Pending** — requires real wall-clock time; never fabricated |
 | SonarQube Cloud project and passing quality gate on `main` | **Pending** — no SonarQube account/token/scanner configuration |

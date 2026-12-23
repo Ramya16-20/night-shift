@@ -25,10 +25,15 @@ async function main() {
   if (values.help) {
     console.log("Usage: node run.mjs [--fixture PATH] [--run-dir DIR] [--codex | --resume]");
     console.log("Paths are relative to integrations/omega or absolute. Resume uses the original options.");
+    console.log("--resume cannot be combined with explicit --fixture or --codex.");
     return;
   }
-  const runDir = resolve(here, values["run-dir"]);
   const resume = Boolean(values.resume);
+  const explicitFixture = process.argv.slice(2).some((arg) => arg === "--fixture" || arg.startsWith("--fixture="));
+  if (resume && (explicitFixture || values.codex)) {
+    throw new Error("--resume cannot be combined with explicit --fixture or --codex");
+  }
+  const runDir = resolve(here, values["run-dir"]);
   if (!resume) {
     mkdirSync(resolve(runDir, ".."), { recursive: true });
     mkdirSync(runDir);

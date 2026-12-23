@@ -1,5 +1,17 @@
 # Verification and Demo Evidence
 
+## Tirion build session (2026-12-23)
+
+Tirion `0.6.0.998`, session `sess_b628cb4ed92d5720`, used the ChatGPT
+subscription profile with `gpt-6-luna`. At `17:21:04.306Z`, its `apply_patch`
+tool returned `Success` for `integrations/omega/run.mjs`. The patch prevents
+`--resume` from ignoring an explicit `--fixture` or `--codex` flag.
+
+The session later timed out during follow-up verification. Independent
+checks on the applied patch: `node --check` passed, `--help` printed the
+new restriction, and both `--resume --codex` and `--resume --fixture=PATH`
+exited `1` before writing any run files.
+
 ## Omega SDK crash/resume evidence (2026-12-23, `integrations/omega/`)
 
 Captured on Windows (PowerShell 5.1, Node `v24.21.0`, npm `11.19.0`) using

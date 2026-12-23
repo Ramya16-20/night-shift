@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tirion added a check to reject `--resume` combined with `--fixture` or `--codex` before writing run files.
 - Fixed `night-shift doctor` text output to replace control characters in check names/details with spaces so each status line stays one line; `--json` preserves raw details escaped by JSON.
 - Fixed `night-shift explain` text output to replace control characters in free-form stored fields (issue title, state, issue and evidence-source URLs, and review reasons) with spaces, preventing terminal escape/manipulation sequences while preserving raw stored values in `--json` output and leaving clean fixtures byte-identical.
 - Fixed `night-shift list` decision counts (`suggested`/`needs_review`/`skipped`) to always reflect the full snapshot even when `--limit` or other row filters stop iteration early.

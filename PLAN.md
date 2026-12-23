@@ -5,7 +5,7 @@ Triage new GitHub issues overnight: classify them, suggest possible duplicates, 
 
 ## Design
 Rust core: issue intake, normalization, result validation, and reporting. Omega agents: classify, verify and report with checkpoints and a log.
-Keep triage logic in Rust and use the official Node.js Omega SDK for orchestration. A Tirion build session is still pending.
+Keep triage logic in Rust and use the official Node.js Omega SDK for orchestration.
 
 ## Ordered issues
 01. Scaffold the Rust CLI, fixtures, and README.
@@ -27,7 +27,7 @@ Fixture demo works without credentials; restart avoids duplicate work; reports c
 - [x] **02. Read-only GitHub intake, pagination, rate limits, and fixture mode.** Complete (`src/intake/`, `ureq` v3, `Link: rel="next"`, PR/`--since` filtering, `ETag`/`304`, rate-limit detection, offline mocked transport tests; historical public smoke check against `octocat/Hello-World` recorded 2026-12-22).
 - [x] **03. Structured classifications, confidence, evidence, and duplicate suggestions.** Complete (`RuleClassifier`, verbatim citations, weighted-Jaccard duplicates).
 - [x] **04. Verify results and generate a morning report; route uncertain cases to human review.** Complete (`src/verify.rs`, deterministic `report.md` / `report.json`, closed-issue skipping).
-- [ ] **05. Checkpoints, restart/resume, and idempotent replay — PARTIAL.** Native pure-Rust implementation complete (`state.json` atomic writes, `log.jsonl`, content/basis hashing, `--fail-after` exit `75`). Added official Omega SDK wrapper (`integrations/omega/`, `@future-agi/omega-core`/`omega-sdk`/`omega-memory` `1.9.0`) and verified a real `SIGKILL` checkpoint/resume with Omega + Codex morning-brief subagent (`runs/omega-demo/`). **Pending external:** verified Tirion build session (Tirion CLI `0.6.0.998` installed, providers not authenticated).
+- [x] **05. Checkpoints, restart/resume, and idempotent replay.** Verified a real `SIGKILL` and resume with Omega and the Codex morning-brief worker ([restart logs](runs/omega-demo/)). Tirion added the wrapper's resume-argument validation ([build evidence](docs/EVIDENCE.md#tirion-build-session-2026-12-23)).
 - [ ] **06. Tests, interrupted-run demo, and six-hour run log — PARTIAL.** Automated offline tests, interrupted-run/resume/replay demos, short 2-cycle watch smoke run, and Omega `SIGKILL` resume demo complete (`docs/DEMOS.md`, `runs/omega-demo/`). **Pending external:** genuine real 6-hour wall-clock overnight Omega run log.
 - [ ] **07. Quality checks, documentation, and demo evidence — PARTIAL.** Local Rust checks passed; the 2:12 Edge-TTS video covers triage and the Omega restart. **Pending:** a passing SonarQube Cloud gate on `main`, Tirion build footage, feedback, and hackathon submission.
 
@@ -57,7 +57,6 @@ Fixture demo works without credentials; restart avoids duplicate work; reports c
 
 ### Remaining pending external items
 
-- Tirion build session / provider authentication (Tirion CLI `0.6.0.998` installed; no provider configured)
 - SonarQube Cloud project and passing quality gate on `main`
 - Real 6-hour wall-clock watch run (never fabricated)
 - YouTube upload, Tirion/Omega feedback form, and WeMakeDevs submission

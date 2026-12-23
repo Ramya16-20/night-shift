@@ -148,19 +148,18 @@ Night Shift was developed for the [WeMakeDevs Night Shift hackathon](https://www
 | Public GitHub repository with README and run instructions | **Yes** — this repository |
 | Working overnight-agent chore with morning report and honest limitations | **Yes** — fixture demo, watch harness, deterministic reports |
 | Pull-the-plug restart/resume demonstration | **Yes** — native Rust checkpoints (`--fail-after 2` → resume → replay) **and** real Omega `SIGKILL` resume ([`runs/omega-demo/`](runs/omega-demo/)) |
-| Built with **Tirion** (Sonar coding agent) | **Pending** — Tirion `0.6.0.998` CLI is installed, but no provider account is authenticated there and no Tirion build session has been recorded |
+| Built with **Tirion** (Sonar coding agent) | Tirion implemented the Omega runner's resume-argument validation. See the [build evidence](docs/EVIDENCE.md#tirion-build-session-2026-12-23). |
 | Agents running on **Omega** (Future AGI framework) | **Yes for short runs** — official Omega SDK workflow + supervised Codex subagent verified; see [docs/OMEGA_INTEGRATION.md](docs/OMEGA_INTEGRATION.md) |
 | Real unattended run of **at least 6 hours** with timestamped logs | **Pending** — requires real wall-clock time; short Omega run verified, no ≥6-hour run claimed |
 | **SonarQube Cloud** project connected with quality gate passing on `main` | **Pending** — no SonarQube account, token, or project link is available here |
 | Demo video (≤ 3 minutes) | [Watch the 2:12 YouTube demo](https://youtu.be/j79R86X0wMg) of the fixture and Omega restart. Tirion build footage is pending. |
 | Feedback form on Tirion and Omega | **Pending** — user-side submission step |
 
-No 6-hour run log, SonarQube, or Tirion build evidence is fabricated. Pending items require external accounts, tools, and wall-clock time. See [docs/EVIDENCE.md](docs/EVIDENCE.md) for the complete, timestamped evidence index.
+See [docs/EVIDENCE.md](docs/EVIDENCE.md) for the timestamped verification and build records.
 
 ## Limitations
 
 - **Read-only triage.** No labels, comments, closes, or PRs are ever written by the tool. Suggestions require human approval.
-- **No Tirion build yet.** Tirion CLI is installed, but provider authentication was not completed and the repository has no verified Tirion edit/build transcript.
 - **Omega wrapper verified for short fixture runs.** The real crash/resume test covers the six-issue fixture; no genuine ≥6-hour Omega watch run exists yet.
 - **No real 6-hour overnight run yet.** Short fixture watch cycles and fake-clock unit tests pass; an overnight capture remains pending.
 - **No live LLM call tested.** The optional LLM classifier is verified offline with a scripted fake transport only; default `rules` mode is fully offline.
