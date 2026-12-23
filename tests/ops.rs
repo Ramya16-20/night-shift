@@ -86,6 +86,7 @@ fn top_level_help_lists_all_operator_commands() {
         "stats",
         "diff",
         "config",
+        "verify-state",
         "doctor",
         "explain",
         "completions",
@@ -1282,6 +1283,134 @@ fn completions_generate_scripts_and_reject_invalid_shell() {
 
     let bad = run_cli(&["completions", "cmdexe"]);
     assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn verify_state_checks_hashes_payloads_basis_chain_and_errors() {
+    let temp = TempDir::new("verify-state");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let valid = run_cli(&["verify-state", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(valid.status.code(), Some(0));
+    let text = String::from_utf8(valid.stdout).unwrap();
+    for needle in [
+        "source: fixture ",
+        "schema_version: 1",
+        "valid: true",
+        "checked: 6",
+        "without_payload: 0",
+        "errors: 0",
+    ] {
+        assert!(text.contains(needle), "missing {needle:?} in:\n{text}");
+    }
+    assert_eq!(fs::read(state_dir.join(STATE_FILE)).unwrap(), state_before);
+    assert_eq!(fs::read(state_dir.join(LOG_FILE)).unwrap(), log_before);
+
+    let valid_json = run_cli(&[
+        "verify-state",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(valid_json.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&valid_json.stdout).unwrap();
+    assert_eq!(parsed["valid"], Value::from(true));
+    assert_eq!(parsed["checked"], Value::from(6));
+    assert_eq!(parsed["without_payload"], Value::from(0));
+    assert_eq!(parsed["error_count"], Value::from(0));
+    assert_eq!(parsed["errors"], serde_json::json!([]));
+
+    // Legacy record without stored payload is counted but not treated as corruption.
+    let legacy_dir = temp.path.join("legacy");
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.get_mut(&106).unwrap().issue = None;
+    StateStore::new(&legacy_dir)
+        .save_snapshot(&snapshot)
+        .unwrap();
+    let legacy = run_cli(&[
+        "verify-state",
+        "--state-dir",
+        legacy_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(legacy.status.code(), Some(0));
+    let legacy_json: Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    assert_eq!(legacy_json["valid"], Value::from(true));
+    assert_eq!(legacy_json["without_payload"], Value::from(1));
+
+    // Tampered title breaks the stored content hash at that issue.
+    let content_dir = temp.path.join("content");
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot
+        .issues
+        .get_mut(&101)
+        .unwrap()
+        .issue
+        .as_mut()
+        .unwrap()
+        .title = "Tampered".to_string();
+    StateStore::new(&content_dir)
+        .save_snapshot(&snapshot)
+        .unwrap();
+    let content = run_cli(&[
+        "verify-state",
+        "--state-dir",
+        content_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(content.status.code(), Some(1));
+    let content_json: Value = serde_json::from_slice(&content.stdout).unwrap();
+    assert_eq!(content_json["valid"], Value::from(false));
+    assert_eq!(content_json["error_count"], Value::from(1));
+    assert_eq!(content_json["errors"][0]["number"], Value::from(101));
+    assert_eq!(
+        content_json["errors"][0]["code"],
+        Value::from("content_hash_mismatch")
+    );
+
+    // Tampered basis hash is reported separately.
+    let basis_dir = temp.path.join("basis");
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.get_mut(&102).unwrap().basis_hash = "0".repeat(64);
+    StateStore::new(&basis_dir)
+        .save_snapshot(&snapshot)
+        .unwrap();
+    let basis = run_cli(&["verify-state", "--state-dir", basis_dir.to_str().unwrap()]);
+    assert_eq!(basis.status.code(), Some(1));
+    let basis_text = String::from_utf8(basis.stdout).unwrap();
+    assert!(basis_text.contains("valid: false"), "{basis_text}");
+    assert!(
+        basis_text.contains("#102 basis_hash_mismatch"),
+        "{basis_text}"
+    );
+    assert!(basis_text.contains("errors: 1"), "{basis_text}");
+
+    let missing = run_cli(&[
+        "verify-state",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    let missing_stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(
+        missing_stderr.contains("no state found at"),
+        "{missing_stderr}"
+    );
+
+    let bad_dir = temp.path.join("bad-schema");
+    let mut bad = StateSnapshot::new("fixture:test.json");
+    bad.schema_version = 7;
+    StateStore::new(&bad_dir).save_snapshot(&bad).unwrap();
+    let bad_out = run_cli(&["verify-state", "--state-dir", bad_dir.to_str().unwrap()]);
+    assert_eq!(bad_out.status.code(), Some(1));
+    let bad_stderr = String::from_utf8(bad_out.stderr).unwrap();
+    assert!(bad_stderr.contains("schema_version"), "{bad_stderr}");
 }
 
 #[test]

@@ -29,7 +29,7 @@ flowchart TB
     Main["src/main.rs<br/>binary entry"] --> Run["src/lib.rs<br/>CLI dispatch"]
     Run --> CLI["src/cli.rs<br/>clap definitions"]
     Run --> Config["src/config.rs<br/>TOML & fingerprint"]
-    Run --> Ops["src/ops.rs<br/>init, report, list, stats, diff, config, doctor, explain, completions"]
+    Run --> Ops["src/ops.rs<br/>init, report, list, stats, diff, config, verify-state, doctor, explain, completions"]
     Run --> Pipeline["src/pipeline.rs<br/>stage coordinator & watch"]
 
     Pipeline --> Intake["src/intake/<br/>fixture & github"]
@@ -56,7 +56,7 @@ Every source file under `src/`:
 | --- | --- | --- |
 | `src/main.rs` | Thin binary entry point (`#![forbid(unsafe_code)]`) | Calls `night_shift::run(std::env::args_os())` |
 | `src/lib.rs` | Library root (`#![forbid(unsafe_code)]`), top-level `run`, `execute_triage`, `analyze_issues`, `format_analysis_report` | Maps errors to exit codes `0`/`1`/`2`/`75`; exports modules |
-| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `InitArgs`, `ReportArgs`, `ListArgs`, `StatsArgs`, `DiffArgs`, `ConfigArgs`, `DecisionFilter`, `CategoryFilter`, `ChangeFilter`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_jobs` |
+| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `InitArgs`, `ReportArgs`, `ListArgs`, `StatsArgs`, `DiffArgs`, `ConfigArgs`, `VerifyStateArgs`, `DecisionFilter`, `CategoryFilter`, `ChangeFilter`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_jobs` |
 | `src/config.rs` | Validated TOML loading, precedence, and config fingerprinting | `Config`, `ClassifierMode`, `LlmConfig`, `DuplicatesConfig`, `GitHubConfig`, `ReportConfig`, `PerformanceConfig`, `resolve_jobs` |
 | `src/error.rs` | Typed error enums for every subsystem | `ValidationError`, `IntakeError`, `ReportError`, `StateError`, `ConfigError`, `TriageError` |
 | `src/model.rs` | Core domain data types and verbatim evidence check | `Issue`, `Category`, `EvidenceField`, `Evidence::is_verbatim_in`, `Classification`, `DuplicateSuggestion`, `validate_issues` |
@@ -71,7 +71,7 @@ Every source file under `src/`:
 | `src/report.rs` | Deterministic report rendering and file writing | `MorningReport`, `ReportFormat`, `render_markdown`, `render_json`, `render_csv`, `render_html`, `write_reports_with_formats` |
 | `src/state.rs` | Atomic checkpoint persistence, SHA-256 hashing, append-only log | `StateStore`, `StateSnapshot`, `IssueRecord`, `VerifiedOutcome`, `LogEvent`, `compute_content_hash`, `compute_basis_hash`, `display_source_label` |
 | `src/pipeline.rs` | Explicit pipeline stages, resume coordinator, `--jobs` pool, watch loop | `PipelinePolicy`, `PipelineConfig`, `PipelineOutcome`, `WatchConfig`, `WatchStopReason`, `INTERRUPT_EXIT_CODE` (`75`) |
-| `src/ops.rs` | Read-only operator utilities | `run_init`, `run_report`, `ReportRun`, `run_list`, `ListEntry`, `ListOutput`, `LIST_CSV_HEADERS`, `run_stats`, `StatsRun`, `StatsOutput`, `CategoryCount`, `run_diff`, `DiffRun`, `DiffOutput`, `IssueDiff`, `run_config`, `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
+| `src/ops.rs` | Read-only operator utilities | `run_init`, `run_report`, `ReportRun`, `run_list`, `ListEntry`, `ListOutput`, `LIST_CSV_HEADERS`, `run_stats`, `StatsRun`, `StatsOutput`, `CategoryCount`, `run_diff`, `DiffRun`, `DiffOutput`, `IssueDiff`, `run_config`, `run_verify_state`, `VerifyStateRun`, `VerifyStateOutput`, `VerifyStateError`, `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
 
 ## Pipeline stage contracts and invariants
 
@@ -197,8 +197,8 @@ All production code avoids panics on user or network input and propagates typed 
 
 | Exit code | Trigger |
 | ---: | --- |
-| `0` | Successful run (`triage`, `init`, `report`, `list`, `stats`, `diff`, `config`, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status). |
-| `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, missing stored issue payload for `report`, missing `explain` issue, or `doctor` failure. |
+| `0` | Successful run (`triage`, `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state` when valid, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status). |
+| `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, `verify-state` integrity errors, missing stored issue payload for `report`, missing `explain` issue, or `doctor` failure. |
 | `2` | CLI misuse caught by `clap` (invalid flags, conflicts, bad duration/cycles/jobs). |
 | `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed) or `diff --fail-on-change` (snapshot changed); normal output is still printed first. |
 | `75` | Simulated interruption from `--fail-after <N>`. |

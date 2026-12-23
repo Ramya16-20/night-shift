@@ -40,6 +40,7 @@ every command below.
    night-shift stats --state-dir .night-shift
    night-shift diff --from .night-shift-before --to .night-shift
    night-shift config --json
+   night-shift verify-state --state-dir .night-shift
    night-shift explain 101 --state-dir .night-shift
    ```
 
@@ -159,6 +160,12 @@ night-shift doctor --json
 
 `config` prints the validated effective configuration as TOML (or JSON with `--json`)
 without reading or writing state, and never prints secret values (only env-var names).
+
+`verify-state` checks `state.json` offline: schema version, record/issue number alignment,
+recomputed `content_hash` from stored payloads, and the ascending `basis_hash` chain.
+Legacy records without stored payloads are counted in `without_payload` and skip the
+payload hash check. It prints `valid: false` with error rows and exits `1` when corruption
+is detected, without modifying state or logs.
 
 `doctor` checks configuration, report formats, state-directory writability, state-source
 compatibility, `log.jsonl` parseability, and token env-var presence without printing secret
