@@ -161,6 +161,14 @@ pub struct ListArgs {
     #[arg(long, conflicts_with = "with_evidence")]
     pub without_evidence: bool,
 
+    /// Only list issues with at least one stored review reason.
+    #[arg(long, conflicts_with = "without_reasons")]
+    pub with_reasons: bool,
+
+    /// Only list issues with no stored review reasons.
+    #[arg(long, conflicts_with = "with_reasons")]
+    pub without_reasons: bool,
+
     /// Only list issues with at least one verified duplicate suggestion.
     #[arg(long)]
     pub with_duplicates: bool,
@@ -798,6 +806,7 @@ mod tests {
             "--min-confidence",
             "0.75",
             "--with-evidence",
+            "--with-reasons",
             "--with-duplicates",
             "--min-duplicates",
             "2",
@@ -818,6 +827,8 @@ mod tests {
         assert_eq!(args.min_confidence, Some(0.75));
         assert!(args.with_evidence);
         assert!(!args.without_evidence);
+        assert!(args.with_reasons);
+        assert!(!args.without_reasons);
         assert!(args.with_duplicates);
         assert_eq!(args.min_duplicates, Some(2));
         assert_eq!(args.sort, ListSort::Confidence);
@@ -832,6 +843,14 @@ mod tests {
         assert!(!without_args.with_evidence);
         assert!(without_args.without_evidence);
 
+        let without_reasons = Cli::try_parse_from(["night-shift", "list", "--without-reasons"])
+            .expect("valid reason absence filter");
+        let Some(Command::List(without_reasons_args)) = without_reasons.command else {
+            panic!("expected list command");
+        };
+        assert!(!without_reasons_args.with_reasons);
+        assert!(without_reasons_args.without_reasons);
+
         let default = Cli::try_parse_from(["night-shift", "list"]).expect("default list args");
         let Some(Command::List(default_args)) = default.command else {
             panic!("expected list command");
@@ -843,6 +862,8 @@ mod tests {
         assert_eq!(default_args.min_duplicates, None);
         assert!(!default_args.with_evidence);
         assert!(!default_args.without_evidence);
+        assert!(!default_args.with_reasons);
+        assert!(!default_args.without_reasons);
         assert!(!default_args.with_duplicates);
         assert!(!default_args.json);
         assert!(!default_args.csv);
@@ -865,6 +886,15 @@ mod tests {
             evidence_conflict.to_string().contains("--with-evidence")
                 || evidence_conflict.to_string().contains("--without-evidence"),
             "{evidence_conflict}"
+        );
+
+        let reasons_conflict =
+            Cli::try_parse_from(["night-shift", "list", "--with-reasons", "--without-reasons"])
+                .expect_err("--with-reasons and --without-reasons conflict");
+        assert!(
+            reasons_conflict.to_string().contains("--with-reasons")
+                || reasons_conflict.to_string().contains("--without-reasons"),
+            "{reasons_conflict}"
         );
 
         for bad in [

@@ -522,6 +522,12 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         if args.without_evidence && !record.classification.evidence.is_empty() {
             continue;
         }
+        if args.with_reasons && record.verified.reasons.is_empty() {
+            continue;
+        }
+        if args.without_reasons && !record.verified.reasons.is_empty() {
+            continue;
+        }
 
         entries.push(ListEntry {
             number,
