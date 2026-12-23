@@ -304,6 +304,10 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "TEXT")]
     pub search: Option<String>,
 
+    /// Only include events tied to this issue number (`issue_processed`/`checkpoint_saved`).
+    #[arg(long, value_name = "N", value_parser = parse_issue_number)]
+    pub issue: Option<u64>,
+
     /// Only include these event types in the recent list (comma-separated or repeated).
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub event: Vec<HistoryEventFilter>,
@@ -588,6 +592,18 @@ pub fn parse_confidence(input: &str) -> Result<f64, String> {
     Ok(value)
 }
 
+/// Parse a positive GitHub issue number for `night-shift history --issue`.
+pub fn parse_issue_number(input: &str) -> Result<u64, String> {
+    let value: u64 = input
+        .trim()
+        .parse()
+        .map_err(|_| format!("invalid issue number '{input}': expected integer >= 1"))?;
+    if value == 0 {
+        return Err("issue number must be greater than zero".to_string());
+    }
+    Ok(value)
+}
+
 /// Parse an RFC3339 timestamp for `night-shift history --since` into Unix seconds.
 pub fn parse_history_since(input: &str) -> Result<u64, String> {
     let trimmed = input.trim();
@@ -673,6 +689,16 @@ mod tests {
         assert_eq!(parse_confidence(" 0.75 ").unwrap(), 0.75);
         for bad in ["-0.1", "1.1", "NaN", "inf", "-inf", "", "abc"] {
             assert!(parse_confidence(bad).is_err(), "expected '{bad}' to fail");
+        }
+    }
+
+    #[test]
+    fn parse_issue_number_accepts_positive_numbers_and_rejects_zero_or_invalid() {
+        assert_eq!(parse_issue_number("1").unwrap(), 1);
+        assert_eq!(parse_issue_number("103").unwrap(), 103);
+        assert_eq!(parse_issue_number(" 42 ").unwrap(), 42);
+        for bad in ["0", "-1", "", "abc", "1.5", "18446744073709551616"] {
+            assert!(parse_issue_number(bad).is_err(), "expected '{bad}' to fail");
         }
     }
 
@@ -870,6 +896,8 @@ mod tests {
             "2023-11-14T22:30:00Z",
             "--search",
             "rate",
+            "--issue",
+            "103",
             "--event",
             "run_started,run_completed",
             "--event",
@@ -889,6 +917,7 @@ mod tests {
         assert_eq!(args.since, Some(1_700_000_000));
         assert_eq!(args.until, Some(1_700_001_000));
         assert_eq!(args.search.as_deref(), Some("rate"));
+        assert_eq!(args.issue, Some(103));
         assert_eq!(
             args.event,
             vec![
@@ -915,6 +944,7 @@ mod tests {
         assert_eq!(default_args.since, None);
         assert_eq!(default_args.until, None);
         assert_eq!(default_args.search, None);
+        assert_eq!(default_args.issue, None);
         assert!(default_args.event.is_empty());
         assert!(default_args.fail_on_event.is_empty());
 
@@ -925,6 +955,12 @@ mod tests {
             );
         }
         assert!(Cli::try_parse_from(["night-shift", "history", "--limit", "0"]).is_err());
+        for bad in ["0", "-1", "abc"] {
+            assert!(
+                Cli::try_parse_from(["night-shift", "history", "--issue", bad]).is_err(),
+                "expected invalid --issue value '{bad}' to fail"
+            );
+        }
         for bad in ["1969-12-31T23:59:59Z", "yesterday"] {
             for flag in ["--since", "--until"] {
                 assert!(
