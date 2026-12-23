@@ -276,6 +276,10 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub limit: Option<usize>,
 
+    /// Only include events at or after this RFC3339 timestamp in the recent list.
+    #[arg(long, value_name = "RFC3339", value_parser = parse_history_since)]
+    pub since: Option<u64>,
+
     /// Only include these event types in the recent list (comma-separated or repeated).
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub event: Vec<HistoryEventFilter>,
@@ -556,6 +560,17 @@ pub fn parse_confidence(input: &str) -> Result<f64, String> {
     Ok(value)
 }
 
+/// Parse an RFC3339 timestamp for `night-shift history --since` into Unix seconds.
+pub fn parse_history_since(input: &str) -> Result<u64, String> {
+    let trimmed = input.trim();
+    let parsed = crate::intake::parse_rfc3339(trimmed)
+        .map_err(|err| format!("invalid RFC3339 timestamp '{input}': {err}"))?;
+    let secs = parsed.unix_secs();
+    u64::try_from(secs).map_err(|_| {
+        format!("invalid RFC3339 timestamp '{input}': must be on or after 1970-01-01T00:00:00Z")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -630,6 +645,35 @@ mod tests {
         assert_eq!(parse_confidence(" 0.75 ").unwrap(), 0.75);
         for bad in ["-0.1", "1.1", "NaN", "inf", "-inf", "", "abc"] {
             assert!(parse_confidence(bad).is_err(), "expected '{bad}' to fail");
+        }
+    }
+
+    #[test]
+    fn parse_history_since_accepts_rfc3339_and_rejects_invalid() {
+        assert_eq!(parse_history_since("1970-01-01T00:00:00Z").unwrap(), 0);
+        assert_eq!(
+            parse_history_since("2023-11-14T22:13:20Z").unwrap(),
+            1_700_000_000
+        );
+        assert_eq!(
+            parse_history_since(" 2023-11-15T00:13:20+02:00 ").unwrap(),
+            1_700_000_000
+        );
+        assert_eq!(
+            parse_history_since("2023-11-14T22:13:20.500Z").unwrap(),
+            1_700_000_000
+        );
+        for bad in [
+            "",
+            "2023-11-14",
+            "2023-11-14T22:13:20",
+            "1969-12-31T23:59:59Z",
+            "not-a-timestamp",
+        ] {
+            assert!(
+                parse_history_since(bad).is_err(),
+                "expected '{bad}' to fail"
+            );
         }
     }
 
@@ -760,6 +804,8 @@ mod tests {
             "/tmp/state",
             "--limit",
             "7",
+            "--since",
+            "2023-11-14T22:13:20Z",
             "--event",
             "run_started,run_completed",
             "--event",
@@ -776,6 +822,7 @@ mod tests {
         };
         assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
         assert_eq!(args.limit, Some(7));
+        assert_eq!(args.since, Some(1_700_000_000));
         assert_eq!(
             args.event,
             vec![
@@ -799,6 +846,7 @@ mod tests {
             panic!("expected history command");
         };
         assert_eq!(default_args.limit, None);
+        assert_eq!(default_args.since, None);
         assert!(default_args.event.is_empty());
         assert!(default_args.fail_on_event.is_empty());
 
@@ -809,6 +857,12 @@ mod tests {
             );
         }
         assert!(Cli::try_parse_from(["night-shift", "history", "--limit", "0"]).is_err());
+        for bad in ["1969-12-31T23:59:59Z", "yesterday"] {
+            assert!(
+                Cli::try_parse_from(["night-shift", "history", "--since", bad]).is_err(),
+                "expected invalid --since value '{bad}' to fail"
+            );
+        }
     }
 
     #[test]
