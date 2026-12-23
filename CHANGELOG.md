@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added `night-shift init [--output <PATH>] [--force]` to write the bundled `night-shift.example.toml` template to a starter configuration file (creates missing parent directories; refuses to overwrite existing files without `--force`), with integration tests for default/custom paths, overwrite protection, and `doctor` validation.
 - Added `night-shift history [--state-dir <DIR>] [--limit <N>] [--json]` to summarize `log.jsonl` offline with event counts by type, newest-first recent events, sanitized summaries, and line-specific malformed-log errors.
+- Added `night-shift verify-state --strict` to treat legacy records without stored issue payloads as `missing_payload` integrity errors (exit `1`), while default non-strict behavior remains unchanged.
 - Added `night-shift verify-state [--state-dir <DIR>] [--json]` to validate saved checkpoint integrity offline: record/issue number alignment, recomputed content hashes from stored payloads, and the ascending basis-hash chain, with clear per-issue error codes and legacy payload handling.
 - Added `night-shift config [--config <PATH>] [--json]` to print the validated effective configuration as TOML or pretty-printed JSON without touching state, logs, or GitHub.
 - Added `night-shift report --check` to compare regenerated report bytes against existing files under `--out` without creating directories or writing files, printing per-format `match`/`missing`/`drift` status and exiting `3` on mismatch.
