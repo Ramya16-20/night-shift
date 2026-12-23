@@ -85,6 +85,7 @@ fn top_level_help_lists_all_operator_commands() {
         "list",
         "stats",
         "diff",
+        "config",
         "doctor",
         "explain",
         "completions",
@@ -1281,6 +1282,69 @@ fn completions_generate_scripts_and_reject_invalid_shell() {
 
     let bad = run_cli(&["completions", "cmdexe"]);
     assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn config_show_prints_effective_toml_and_json_and_rejects_invalid() {
+    let temp = TempDir::new("config-show");
+    let config_path = temp.path.join("custom.toml");
+    fs::write(
+        &config_path,
+        "[classifier]\nmin_confidence = 0.72\n\n[report]\nformats = [\"json\", \"csv\"]\n\n[performance]\njobs = 2\n",
+    )
+    .unwrap();
+
+    let toml_out = run_cli(&["config", "--config", config_path.to_str().unwrap()]);
+    assert_eq!(
+        toml_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&toml_out.stderr)
+    );
+    let toml_text = String::from_utf8(toml_out.stdout).unwrap();
+    assert!(toml_text.contains("min_confidence = 0.72"), "{toml_text}");
+    assert!(toml_text.contains("jobs = 2"), "{toml_text}");
+    assert!(toml_text.contains("json"), "{toml_text}");
+    assert!(toml_text.contains("csv"), "{toml_text}");
+    let reparsed: Value = toml::from_str(&toml_text).unwrap();
+    assert_eq!(reparsed["performance"]["jobs"], Value::from(2));
+    assert_eq!(
+        reparsed["report"]["formats"],
+        serde_json::json!(["json", "csv"])
+    );
+
+    let json_out = run_cli(&[
+        "config",
+        "--config",
+        config_path.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(parsed["classifier"]["min_confidence"], Value::from(0.72));
+    assert_eq!(parsed["classifier"]["mode"], Value::from("rules"));
+    assert_eq!(parsed["performance"]["jobs"], Value::from(2));
+    assert_eq!(
+        parsed["report"]["formats"],
+        serde_json::json!(["json", "csv"])
+    );
+    assert_eq!(parsed["duplicates"]["threshold"], Value::from(0.35));
+
+    let missing = run_cli(&[
+        "config",
+        "--config",
+        temp.path.join("absent.toml").to_str().unwrap(),
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    let missing_stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(missing_stderr.contains("absent.toml"), "{missing_stderr}");
+
+    let bad_path = temp.path.join("bad.toml");
+    fs::write(&bad_path, "[classifier]\nmin_confidence = 2.0\n").unwrap();
+    let bad = run_cli(&["config", "--config", bad_path.to_str().unwrap()]);
+    assert_eq!(bad.status.code(), Some(1));
+    let bad_stderr = String::from_utf8(bad.stderr).unwrap();
+    assert!(bad_stderr.contains("min_confidence"), "{bad_stderr}");
 }
 
 #[test]
