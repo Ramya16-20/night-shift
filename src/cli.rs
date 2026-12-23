@@ -346,6 +346,10 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "TEXT")]
     pub search: Option<String>,
 
+    /// Exclude events whose rendered summary contains this text (case-insensitive).
+    #[arg(long, value_name = "TEXT")]
+    pub exclude_search: Option<String>,
+
     /// Only include events tied to this issue number (`issue_processed`/`checkpoint_saved`).
     #[arg(long, value_name = "N", value_parser = parse_issue_number)]
     pub issue: Option<u64>,
@@ -1068,6 +1072,8 @@ mod tests {
             "2023-11-14T22:30:00Z",
             "--search",
             "rate",
+            "--exclude-search",
+            "slow",
             "--issue",
             "103",
             "--exclude-issue",
@@ -1097,6 +1103,7 @@ mod tests {
         assert_eq!(args.since, Some(1_700_000_000));
         assert_eq!(args.until, Some(1_700_001_000));
         assert_eq!(args.search.as_deref(), Some("rate"));
+        assert_eq!(args.exclude_search.as_deref(), Some("slow"));
         assert_eq!(args.issue, Some(103));
         assert_eq!(args.exclude_issue, Some(106));
         assert_eq!(args.cycle, Some(2));
@@ -1134,6 +1141,7 @@ mod tests {
         assert_eq!(default_args.since, None);
         assert_eq!(default_args.until, None);
         assert_eq!(default_args.search, None);
+        assert_eq!(default_args.exclude_search, None);
         assert_eq!(default_args.issue, None);
         assert_eq!(default_args.exclude_issue, None);
         assert_eq!(default_args.cycle, None);
