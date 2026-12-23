@@ -83,6 +83,10 @@ pub struct ReportArgs {
     /// Report format(s): markdown, json, csv, html (comma-separated or repeated).
     #[arg(long = "format", value_name = "FORMAT", value_delimiter = ',')]
     pub format: Option<Vec<String>>,
+
+    /// Compare regenerated report bytes with existing files under `--out` without writing; exit 3 on missing or drifted files.
+    #[arg(long)]
+    pub check: bool,
 }
 
 /// Stored decision filter for `night-shift list --decision`.

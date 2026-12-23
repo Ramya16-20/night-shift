@@ -21,8 +21,8 @@ use crate::error::{ReportError, StateError};
 use crate::intake::github::{fetch_rate_limit, parse_repo, HttpTransport, UreqTransport};
 use crate::model::{Category, Classification, DuplicateSuggestion, Evidence, Issue};
 use crate::report::{
-    parse_report_formats, sanitize_csv_cell, write_reports_with_formats, MorningReport,
-    WrittenReports,
+    parse_report_formats, render_csv, render_html, render_json, render_markdown, sanitize_csv_cell,
+    write_reports_with_formats, MorningReport, ReportFormat, WrittenReports,
 };
 use crate::state::{
     compute_basis_hash, compute_content_hash, display_source_label, fixture_source_fingerprint,
@@ -190,6 +190,30 @@ pub struct ReportRun {
     pub report: MorningReport,
     /// Paths of report files written to the output directory.
     pub written: WrittenReports,
+    /// Present when `--check` was requested instead of writing files.
+    pub check: Option<ReportCheck>,
+}
+
+/// Status of one expected report file during `night-shift report --check`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportFileCheck {
+    /// Stable format name (`markdown`, `json`, `csv`, `html`).
+    pub format: &'static str,
+    /// Expected output path under `--out`.
+    pub path: std::path::PathBuf,
+    /// `match`, `missing`, or `drift`.
+    pub status: &'static str,
+}
+
+/// Result of comparing regenerated reports against existing files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportCheck {
+    /// Output directory inspected under `--out`.
+    pub out_dir: std::path::PathBuf,
+    /// Per-format check results in deterministic selected order.
+    pub files: Vec<ReportFileCheck>,
+    /// Whether every expected file exists and matches byte-for-byte.
+    pub all_match: bool,
 }
 
 /// Execute `night-shift report` to regenerate morning reports from saved state.
@@ -255,12 +279,81 @@ pub fn run_report(args: &ReportArgs) -> Result<ReportRun, String> {
     }
 
     let report = MorningReport::from_verified(display_source_label(&snapshot.source), &verified);
+    if args.check {
+        return check_reports(&args.out, &report, &formats).map(|check| ReportRun {
+            state_path,
+            report,
+            written: WrittenReports {
+                markdown_path: std::path::PathBuf::new(),
+                json_path: std::path::PathBuf::new(),
+                csv_path: None,
+                html_path: None,
+            },
+            check: Some(check),
+        });
+    }
     let written =
         write_reports_with_formats(&args.out, &report, &formats).map_err(|err| err.to_string())?;
     Ok(ReportRun {
         state_path,
         report,
         written,
+        check: None,
+    })
+}
+
+fn render_report_format(report: &MorningReport, format: ReportFormat) -> Result<String, String> {
+    match format {
+        ReportFormat::Markdown => Ok(render_markdown(report)),
+        ReportFormat::Json => render_json(report).map_err(|err| err.to_string()),
+        ReportFormat::Csv => render_csv(report).map_err(|err| err.to_string()),
+        ReportFormat::Html => Ok(render_html(report)),
+    }
+}
+
+fn check_reports(
+    out_dir: &Path,
+    report: &MorningReport,
+    formats: &[ReportFormat],
+) -> Result<ReportCheck, String> {
+    let mut unique = Vec::with_capacity(formats.len());
+    for &format in formats {
+        if !unique.contains(&format) {
+            unique.push(format);
+        }
+    }
+    let mut files = Vec::with_capacity(unique.len());
+    let mut all_match = true;
+    for format in unique {
+        let expected = render_report_format(report, format)?;
+        let path = out_dir.join(format.file_name());
+        let status = match fs::read(&path) {
+            Ok(bytes) if bytes == expected.as_bytes() => "match",
+            Ok(_) => {
+                all_match = false;
+                "drift"
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                all_match = false;
+                "missing"
+            }
+            Err(err) => {
+                return Err(format!(
+                    "failed to read existing report '{}': {err}",
+                    path.display()
+                ));
+            }
+        };
+        files.push(ReportFileCheck {
+            format: format.as_str(),
+            path,
+            status,
+        });
+    }
+    Ok(ReportCheck {
+        out_dir: out_dir.to_path_buf(),
+        files,
+        all_match,
     })
 }
 

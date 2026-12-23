@@ -350,6 +350,124 @@ fn report_rejects_state_without_stored_issue_payload() {
 }
 
 #[test]
+fn report_check_detects_match_drift_and_missing_without_writing() {
+    let temp = TempDir::new("report-check");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let markdown_before = fs::read(out_dir.join("report.md")).unwrap();
+    let json_before = fs::read(out_dir.join("report.json")).unwrap();
+
+    let ok = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--check",
+    ]);
+    assert_eq!(
+        ok.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let ok_text = String::from_utf8(ok.stdout).unwrap();
+    assert!(
+        ok_text.contains("files=2 match=2 missing=0 drift=0"),
+        "{ok_text}"
+    );
+    assert!(ok_text.contains("markdown: match"), "{ok_text}");
+    assert!(ok_text.contains("json: match"), "{ok_text}");
+    assert_eq!(
+        fs::read(out_dir.join("report.md")).unwrap(),
+        markdown_before
+    );
+    assert_eq!(fs::read(out_dir.join("report.json")).unwrap(), json_before);
+
+    // Drift is reported with exit code 3 and is not overwritten by check mode.
+    fs::write(
+        out_dir.join("report.md"),
+        format!(
+            "{}DRIFT",
+            String::from_utf8(markdown_before.clone()).unwrap()
+        ),
+    )
+    .unwrap();
+    let drifted_before = fs::read(out_dir.join("report.md")).unwrap();
+    let drift = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--check",
+        "--format",
+        "markdown,json",
+    ]);
+    assert_eq!(drift.status.code(), Some(3));
+    let drift_text = String::from_utf8(drift.stdout).unwrap();
+    assert!(
+        drift_text.contains("files=2 match=1 missing=0 drift=1"),
+        "{drift_text}"
+    );
+    assert!(drift_text.contains("markdown: drift"), "{drift_text}");
+    assert!(drift_text.contains("json: match"), "{drift_text}");
+    assert_eq!(fs::read(out_dir.join("report.md")).unwrap(), drifted_before);
+
+    // Additional selected format that has never been generated is reported missing.
+    let partial = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--check",
+        "--format",
+        "markdown,json,csv",
+    ]);
+    assert_eq!(partial.status.code(), Some(3));
+    let partial_text = String::from_utf8(partial.stdout).unwrap();
+    assert!(
+        partial_text.contains("files=3 match=1 missing=1 drift=1"),
+        "{partial_text}"
+    );
+    assert!(partial_text.contains("csv: missing"), "{partial_text}");
+    assert!(!out_dir.join("report.csv").exists());
+
+    // Missing output directory remains absent in check mode.
+    let absent_out = temp.path.join("absent-out");
+    let missing = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        absent_out.to_str().unwrap(),
+        "--check",
+    ]);
+    assert_eq!(missing.status.code(), Some(3));
+    let missing_text = String::from_utf8(missing.stdout).unwrap();
+    assert!(
+        missing_text.contains("files=2 match=0 missing=2 drift=0"),
+        "{missing_text}"
+    );
+    assert!(!absent_out.exists());
+
+    let bad_format = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--check",
+        "--format",
+        "pdf",
+    ]);
+    assert_eq!(bad_format.status.code(), Some(1));
+}
+
+#[test]
 fn stats_reports_fixture_aggregates_and_json_without_touching_state() {
     let temp = TempDir::new("stats");
     let state_dir = temp.path.join("state");
