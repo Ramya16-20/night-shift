@@ -44,6 +44,10 @@ committed.
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
 | **Total** | **176** | **0** | **0** |
 
+### Remote CI verification (unreleased `main`, 2026-12-23)
+
+GitHub Actions CI on `main` run [`51270735517`](https://github.com/Ramya16-20/night-shift/actions/runs/51270735517) (commit `1e8d1fc`, post-release tree) completed with `success`; all jobs passed: `fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`, `test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`, `Coverage (llvm-cov)`, and `cargo-deny`.
+
 ### Post-release operator command smoke (`init`, `report`, `list`, `explain`, `doctor`)
 
 Run with `$bin = ".\target\debug\night-shift.exe"` and

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### CI/Release
 
+- Verified post-release GitHub Actions CI on `main` (run [`51270735517`](https://github.com/Ramya16-20/night-shift/actions/runs/51270735517), commit `1e8d1fc`, 2026-12-23): `check` (fmt, clippy, rustdoc, test), `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (Rust `1.88.0`), `coverage` (`cargo-llvm-cov`), and `deny` (`cargo-deny`) all completed successfully for the 176-test tree.
 - Verified GitHub Actions CI on `main` (run `51258410971`, 2026-12-23): `check`, `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (Rust `1.88.0`), `coverage` (`cargo-llvm-cov`), and `deny` (`cargo-deny`) all passed.
 - Triggered and verified the tag-triggered release workflow for `v0.2.0` (run `51257709373`, 2026-12-23): published the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) with Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64` archives plus matching `SHA256SUMS-*.txt` files.
 - Merged Dependabot PRs #10 (`actions/checkout` `4` to `7`) and #9 (`sha2` `0.10` to `0.11`).
