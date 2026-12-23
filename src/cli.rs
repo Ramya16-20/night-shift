@@ -43,6 +43,8 @@ pub enum Command {
     Config(ConfigArgs),
     /// Verify saved checkpoint state integrity, stored hashes, and basis chain offline.
     VerifyState(VerifyStateArgs),
+    /// Summarize append-only run log events from `log.jsonl`.
+    History(HistoryArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
@@ -211,6 +213,22 @@ pub struct VerifyStateArgs {
     pub state_dir: PathBuf,
 
     /// Print the verification report as pretty-printed JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Options for the `history` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct HistoryArgs {
+    /// Directory containing durable checkpoint state (`log.jsonl`).
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
+    pub state_dir: PathBuf,
+
+    /// Maximum number of most-recent events to print (default 20; must be >= 1).
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub limit: Option<usize>,
+
+    /// Print the summary and events as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,
 }

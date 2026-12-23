@@ -1,4 +1,4 @@
-//! Operator commands: `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, `history`, `doctor`, `explain`, and `completions`.
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{
     CategoryFilter, ChangeFilter, Cli, CompletionsArgs, ConfigArgs, DecisionFilter, DiffArgs,
-    DoctorArgs, ExplainArgs, InitArgs, ListArgs, ReportArgs, StatsArgs, VerifyStateArgs,
+    DoctorArgs, ExplainArgs, HistoryArgs, InitArgs, ListArgs, ReportArgs, StatsArgs,
+    VerifyStateArgs,
 };
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
@@ -25,8 +26,8 @@ use crate::report::{
 };
 use crate::state::{
     compute_basis_hash, compute_content_hash, display_source_label, fixture_source_fingerprint,
-    github_source_fingerprint_with_base, IssueRecord, StateSnapshot, StateStore, VerifiedOutcome,
-    STATE_SCHEMA_VERSION,
+    github_source_fingerprint_with_base, IssueRecord, LogEvent, StateSnapshot, StateStore,
+    VerifiedOutcome, LOG_FILE, STATE_SCHEMA_VERSION,
 };
 use crate::verify::{Status, VerifiedIssue};
 use crate::BIN_NAME;
@@ -1197,6 +1198,226 @@ fn render_verify_state_text(output: &VerifyStateOutput) -> String {
                 let _ = writeln!(out, "  {}: {}", error.code, error.message);
             }
         }
+    }
+    out
+}
+
+/// Count of one run-log event type.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EventCount {
+    /// Stable snake_case event name from `log.jsonl`.
+    pub event: &'static str,
+    /// Number of occurrences across the whole log.
+    pub count: usize,
+}
+
+/// One rendered run-log event entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryEvent {
+    /// Stable snake_case event name from `log.jsonl`.
+    pub event: &'static str,
+    /// Unix epoch seconds recorded on the event.
+    pub timestamp: u64,
+    /// Human-readable one-line event summary.
+    pub summary: String,
+}
+
+/// Output payload for `night-shift history` (text and `--json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryOutput {
+    /// Path to the inspected `log.jsonl`.
+    pub log_path: String,
+    /// Total number of parsed events in the log.
+    pub total_events: usize,
+    /// Counts by event type in lexicographic event-name order.
+    pub counts: Vec<EventCount>,
+    /// Most-recent events (newest first) limited to the requested count.
+    pub events: Vec<HistoryEvent>,
+}
+
+/// Execute `night-shift history` to summarize `log.jsonl` offline without modifying it.
+pub fn run_history(args: &HistoryArgs) -> Result<String, String> {
+    let log_path = args.state_dir.join(LOG_FILE);
+    let raw = match fs::read_to_string(&log_path) {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Err(format!(
+                "no log found at {}; run triage first",
+                log_path.display()
+            ));
+        }
+        Err(err) => {
+            return Err(format!(
+                "failed to read log file '{}': {err}",
+                log_path.display()
+            ));
+        }
+    };
+
+    let mut parsed = Vec::new();
+    for (index, line) in raw.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let event: LogEvent = serde_json::from_str(trimmed).map_err(|err| {
+            format!(
+                "failed to parse log event at {}:{}: {err}",
+                log_path.display(),
+                index + 1
+            )
+        })?;
+        parsed.push(event);
+    }
+
+    let mut counts: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
+    for event in &parsed {
+        *counts.entry(history_event_name(event)).or_insert(0) += 1;
+    }
+
+    let limit = args.limit.unwrap_or(20);
+    let events = parsed
+        .iter()
+        .rev()
+        .take(limit)
+        .map(|event| HistoryEvent {
+            event: history_event_name(event),
+            timestamp: history_event_timestamp(event),
+            summary: history_event_summary(event),
+        })
+        .collect();
+    let output = HistoryOutput {
+        log_path: log_path.display().to_string(),
+        total_events: parsed.len(),
+        counts: counts
+            .into_iter()
+            .map(|(event, count)| EventCount { event, count })
+            .collect(),
+        events,
+    };
+
+    if args.json {
+        let mut json = serde_json::to_string_pretty(&output)
+            .map_err(|err| format!("failed to serialize history JSON: {err}"))?;
+        json.push('\n');
+        Ok(json)
+    } else {
+        Ok(render_history_text(&output))
+    }
+}
+
+fn history_event_name(event: &LogEvent) -> &'static str {
+    match event {
+        LogEvent::RunStarted { .. } => "run_started",
+        LogEvent::RunResumed { .. } => "run_resumed",
+        LogEvent::IssueProcessed { .. } => "issue_processed",
+        LogEvent::CheckpointSaved { .. } => "checkpoint_saved",
+        LogEvent::RunInterrupted { .. } => "run_interrupted",
+        LogEvent::RunCompleted { .. } => "run_completed",
+        LogEvent::CycleStarted { .. } => "cycle_started",
+        LogEvent::CycleCompleted { .. } => "cycle_completed",
+        LogEvent::RateLimited { .. } => "rate_limited",
+    }
+}
+
+fn history_event_timestamp(event: &LogEvent) -> u64 {
+    match event {
+        LogEvent::RunStarted { timestamp, .. }
+        | LogEvent::RunResumed { timestamp, .. }
+        | LogEvent::IssueProcessed { timestamp, .. }
+        | LogEvent::CheckpointSaved { timestamp, .. }
+        | LogEvent::RunInterrupted { timestamp, .. }
+        | LogEvent::RunCompleted { timestamp, .. }
+        | LogEvent::CycleStarted { timestamp, .. }
+        | LogEvent::CycleCompleted { timestamp, .. }
+        | LogEvent::RateLimited { timestamp, .. } => *timestamp,
+    }
+}
+
+fn history_event_summary(event: &LogEvent) -> String {
+    match event {
+        LogEvent::RunStarted { source, .. } => {
+            format!("source={}", sanitize_inline_title(source))
+        }
+        LogEvent::RunResumed {
+            source,
+            existing_records,
+            ..
+        } => format!(
+            "source={} existing_records={existing_records}",
+            sanitize_inline_title(source)
+        ),
+        LogEvent::IssueProcessed {
+            number,
+            classification_reused,
+            ..
+        } => format!("number=#{number} classification_reused={classification_reused}"),
+        LogEvent::CheckpointSaved {
+            number,
+            total_records,
+            ..
+        } => format!("number=#{number} total_records={total_records}"),
+        LogEvent::RunInterrupted {
+            processed,
+            reused,
+            reason,
+            ..
+        } => format!(
+            "processed={processed} reused={reused} reason={}",
+            sanitize_inline_title(reason)
+        ),
+        LogEvent::RunCompleted {
+            processed,
+            reused,
+            duplicates_recomputed,
+            total_issues,
+            ..
+        } => format!(
+            "processed={processed} reused={reused} duplicates_recomputed={duplicates_recomputed} total_issues={total_issues}"
+        ),
+        LogEvent::CycleStarted { cycle, source, .. } => {
+            format!("cycle={cycle} source={}", sanitize_inline_title(source))
+        }
+        LogEvent::CycleCompleted {
+            cycle,
+            issues_fetched,
+            processed,
+            reused,
+            duplicates_recomputed,
+            not_modified,
+            ..
+        } => format!(
+            "cycle={cycle} issues_fetched={issues_fetched} processed={processed} reused={reused} duplicates_recomputed={duplicates_recomputed} not_modified={not_modified}"
+        ),
+        LogEvent::RateLimited {
+            cycle,
+            status,
+            requested_wait_ms,
+            wait_ms,
+            capped,
+            message,
+            ..
+        } => format!(
+            "cycle={cycle} status={status} requested_wait_ms={} wait_ms={wait_ms} capped={capped} message={}",
+            requested_wait_ms
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "none".to_string()),
+            sanitize_inline_title(message)
+        ),
+    }
+}
+
+fn render_history_text(output: &HistoryOutput) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "log: {}", output.log_path);
+    let _ = writeln!(out, "total_events: {}", output.total_events);
+    for count in &output.counts {
+        let _ = writeln!(out, "count {}: {}", count.event, count.count);
+    }
+    let _ = writeln!(out, "recent ({}):", output.events.len());
+    for event in &output.events {
+        let _ = writeln!(out, "{} {} {}", event.timestamp, event.event, event.summary);
     }
     out
 }
