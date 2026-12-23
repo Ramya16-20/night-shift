@@ -1748,6 +1748,63 @@ fn explain_missing_state_file_exits_one_with_clear_message() {
 }
 
 #[test]
+fn explain_text_sanitizes_control_characters_while_json_preserves_data() {
+    let temp = TempDir::new("explain-sanitize");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    let record = snapshot.issues.get_mut(&105).unwrap();
+    let issue = record.issue.as_mut().unwrap();
+    issue.title = "bad\u{1b}[31m title\nline".to_string();
+    issue.state = "open\u{7}".to_string();
+    issue.html_url = "https://example.test/\u{1b}]8;;x".to_string();
+    record.verified.reasons = vec!["needs\treview\u{0}".to_string()];
+    store.save_snapshot(&snapshot).unwrap();
+
+    let output = run_cli(&["explain", "105", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        !text.chars().any(|ch| ch.is_control() && ch != '\n'),
+        "control character leaked: {text:?}"
+    );
+    assert!(text.contains("Issue #105: bad [31m title line"), "{text:?}");
+    assert!(text.contains("State: open "), "{text:?}");
+    assert!(
+        text.contains("URL: https://example.test/ ]8;;x"),
+        "{text:?}"
+    );
+    assert!(text.contains("  - needs review "), "{text:?}");
+
+    // JSON output keeps the raw stored strings (escaped by serde_json).
+    let json_out = run_cli(&[
+        "explain",
+        "105",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(
+        parsed["issue"]["title"],
+        Value::from("bad\u{1b}[31m title\nline")
+    );
+    assert_eq!(parsed["issue"]["state"], Value::from("open\u{7}"));
+    assert_eq!(
+        parsed["issue"]["html_url"],
+        Value::from("https://example.test/\u{1b}]8;;x")
+    );
+    assert_eq!(
+        parsed["verified"]["reasons"][0],
+        Value::from("needs\treview\u{0}")
+    );
+}
+
+#[test]
 fn completions_generate_scripts_and_reject_invalid_shell() {
     for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
         let output = run_cli(&["completions", shell]);

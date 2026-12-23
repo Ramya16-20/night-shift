@@ -2019,9 +2019,14 @@ fn render_explain_text(record: &IssueRecord, snapshot: &StateSnapshot) -> String
     let mut out = String::new();
     match &record.issue {
         Some(issue) => {
-            let _ = writeln!(out, "Issue #{}: {}", record.number, issue.title);
-            let _ = writeln!(out, "State: {}", issue.state);
-            let _ = writeln!(out, "URL: {}", issue.html_url);
+            let _ = writeln!(
+                out,
+                "Issue #{}: {}",
+                record.number,
+                sanitize_inline_title(&issue.title)
+            );
+            let _ = writeln!(out, "State: {}", sanitize_inline_title(&issue.state));
+            let _ = writeln!(out, "URL: {}", sanitize_inline_title(&issue.html_url));
         }
         None => {
             let _ = writeln!(
@@ -2081,7 +2086,7 @@ fn render_explain_text(record: &IssueRecord, snapshot: &StateSnapshot) -> String
     } else {
         out.push_str("Review reasons:\n");
         for reason in &record.verified.reasons {
-            let _ = writeln!(out, "  - {reason}");
+            let _ = writeln!(out, "  - {}", sanitize_inline_title(reason));
         }
     }
 
