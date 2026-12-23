@@ -127,8 +127,10 @@ values exit with code `1` and list the allowed format names.
 
 `night-shift report` reads `[report].formats` from the same configuration discovery rules
 (or `--config <PATH>`) and regenerates `report.*` from saved `state.json` without fetching
-or reclassifying. Its output is byte-identical to the original report for the same stored
-state and selected formats.
+or reclassifying. The `Source` label is reconstructed from the canonical stored fingerprint
+(`fixture <absolute path>` or `github <owner/name>`): outputs are byte-identical to the
+original triage report for GitHub sources and absolute fixture paths, while a relative
+`--fixture` path is normalized to its canonical absolute path.
 
 Notes on report outputs:
 

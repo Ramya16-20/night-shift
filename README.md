@@ -8,7 +8,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0`):** Local checks pass (`168` tests on `rustc 1.100.1`). GitHub Actions CI passed on `main` on 2026-12-23 — including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` — and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
+> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`176` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, and `list` commands). GitHub Actions CI passed on `main` on 2026-12-23 — including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` — and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 
@@ -159,7 +159,7 @@ Writes the commented starter configuration template bundled from `night-shift.ex
 
 ### `night-shift report [OPTIONS]`
 
-Strictly offline report regeneration from `<state-dir>/state.json`: reconstructs the deterministic morning report using the stored issue payloads and verified outcomes, without fetching from GitHub, reclassifying, or modifying `state.json`/`log.jsonl`. Fails with exit `1` if state is missing, has an incompatible schema version, or lacks stored issue payloads (re-run `triage` to refresh older state).
+Strictly offline report regeneration from `<state-dir>/state.json`: reconstructs the deterministic morning report using the stored issue payloads and verified outcomes, without fetching from GitHub, reclassifying, or modifying `state.json`/`log.jsonl`. The `Source` label is rebuilt from the canonical stored fingerprint (`fixture <absolute path>` or `github <owner/name>`); reports are byte-identical to the original triage outputs for GitHub sources and absolute fixture paths, while relative `--fixture` paths are normalized to their canonical absolute path. Fails with exit `1` if state is missing, has an incompatible schema version, or lacks stored issue payloads (re-run `triage` to refresh older state).
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -345,10 +345,10 @@ The same offline verification gates as the CI `check` job run via `bash scripts/
 (Linux/macOS/Git Bash) or `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1`
 (Windows PowerShell).
 
-The local offline suite passes **168 tests** (`0` failed, `0` ignored):
+The local offline suite passes **176 tests** (`0` failed, `0` ignored):
 
-- Unit tests (`src/` / `lib`): **74**
-- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (8), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
+- Unit tests (`src/` / `lib`): **75**
+- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (15), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
 
 CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-privilege (`contents: read`) checks across `ubuntu-latest`, `windows-latest`, and `macos-latest`: formatting/clippy/doc/test (`check`), OS matrix tests (`test-matrix`), Rust `1.88.0` MSRV (`msrv`), `cargo-llvm-cov` LCOV artifact (`coverage`), and `cargo-deny` (`deny` reading [`deny.toml`](deny.toml)). Tag-triggered release builds with SHA-256 checksums are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml); the `v0.2.0` tag run published `night-shift-0.2.0-*` archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, plus `SHA256SUMS-*.txt` files, in the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0). All CI jobs and the release publish job completed successfully on GitHub Actions on 2026-12-23. See [`docs/CI_CD.md`](docs/CI_CD.md) for full details, [`docs/QUALITY.md`](docs/QUALITY.md) and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) for `0.2.0` checks and captured evidence, and [`docs/DEMOS.md`](docs/DEMOS.md) for historical `0.1.0` demo transcripts.
 
@@ -372,6 +372,11 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-pr
 - [x] PR #15: Optional OpenAI-compatible LLM classifier (`hybrid`/`llm` modes, caching).
 - [x] PR #16 & release prep (`0.2.0`): `proptest`/`insta` hardening tests, multi-platform CI/release workflows, `deny.toml`, version bump, and refreshed documentation.
 - [x] `v0.2.0` released via GitHub Actions (all four platform archives + `SHA256SUMS-*.txt`); remote CI green including MSRV `1.88.0`, `cargo-deny`, coverage, and OS matrix.
+- [x] PR #21: `night-shift init` starter configuration template command.
+- [x] PR #22: `night-shift report` offline report regeneration from saved `state.json`.
+- [x] PR #23: `night-shift list` stored decision listing with `--decision` filter and `--json`.
+- [x] PR #24: [`docs/OPERATIONS.md`](docs/OPERATIONS.md) operator runbook.
+- [x] PR #25: Cross-platform local verification scripts (`scripts/check.sh`, `scripts/check.ps1`).
 - [ ] Pending external/long-running items: Omega/Tirion integration, SonarQube scan, real 6-hour run, live LLM API call.
 
 ## Project structure
@@ -387,11 +392,12 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-pr
 ├── PLAN.md                  # Original ordered plan
 ├── README.md                # Project overview and usage
 ├── night-shift.example.toml # Commented sample configuration
-├── docs/                    # Architecture, config, demos, evidence, perf, quality, ADRs
+├── docs/                    # Architecture, config, operations runbook, demos, evidence, perf, quality, ADRs
 ├── examples/benchmark.rs    # Synthetic DuplicateIndex benchmark
 ├── fixtures/issues.json     # Offline 6-issue demo fixture
+├── scripts/                 # Cross-platform local verification (check.sh, check.ps1)
 ├── src/                     # Library, CLI, pipeline, classifiers, state, reports, ops
-└── tests/                   # 14 integration test suites (94 tests + 74 lib unit tests) + snapshots/
+└── tests/                   # 14 integration test suites (101 tests + 75 lib unit tests) + snapshots/
 ```
 
 ## Documentation index
