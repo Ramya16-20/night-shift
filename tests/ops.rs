@@ -1832,6 +1832,116 @@ fn list_filters_by_evidence_presence() {
 }
 
 #[test]
+fn list_filters_by_duplicate_absence() {
+    let temp = TempDir::new("list-without-duplicates");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    let without = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-duplicates",
+        "--json",
+    ]);
+    assert_eq!(
+        without.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&without.stderr)
+    );
+    let without_json: Value = serde_json::from_slice(&without.stdout).unwrap();
+    assert_eq!(without_json["total_issues"], Value::from(6));
+    assert_eq!(without_json["suggested"], Value::from(4));
+    assert_eq!(without_json["needs_review"], Value::from(1));
+    assert_eq!(without_json["skipped"], Value::from(1));
+    assert_eq!(without_json["shown"], Value::from(5));
+    let numbers = without_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers, vec![101, 103, 104, 105, 106]);
+
+    let with = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-duplicates",
+    ]);
+    assert_eq!(with.status.code(), Some(0));
+    let with_text = String::from_utf8(with.stdout).unwrap();
+    assert!(
+        with_text.contains("issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)"),
+        "{with_text}"
+    );
+    assert!(with_text.contains("#102"), "{with_text}");
+
+    // Combines with decision, sorting, limit, and CSV while keeping full counts.
+    let sorted = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-duplicates",
+        "--decision",
+        "suggested",
+        "--sort",
+        "confidence",
+        "--limit",
+        "2",
+        "--csv",
+    ]);
+    assert_eq!(sorted.status.code(), Some(0));
+    let sorted_csv = String::from_utf8(sorted.stdout).unwrap();
+    let lines: Vec<&str> = sorted_csv.lines().collect();
+    assert_eq!(lines.len(), 3, "{sorted_csv}");
+    assert!(lines[1].starts_with("103,"), "{sorted_csv}");
+    assert!(lines[2].starts_with("101,"), "{sorted_csv}");
+
+    let searched = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-duplicates",
+        "--search",
+        "Crash",
+        "--json",
+    ]);
+    assert_eq!(searched.status.code(), Some(0));
+    let searched_json: Value = serde_json::from_slice(&searched.stdout).unwrap();
+    assert_eq!(searched_json["shown"], Value::from(1));
+    assert_eq!(searched_json["issues"][0]["number"], Value::from(101));
+
+    let none = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-duplicates",
+        "--with-duplicates",
+    ]);
+    assert_eq!(none.status.code(), Some(2));
+
+    let threshold_conflict = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-duplicates",
+        "--min-duplicates",
+        "1",
+    ]);
+    assert_eq!(threshold_conflict.status.code(), Some(2));
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_filters_by_confidence_range() {
     let temp = TempDir::new("list-confidence-range");
     let state_dir = temp.path.join("state");
