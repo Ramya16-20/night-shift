@@ -10,3 +10,8 @@ lcov.info
 *.profdata
 .llvm-cov*
 /coverage/
+/runs/*
+!/runs/omega-demo/
+/runs/omega-demo/*
+!/runs/omega-demo/crash-demo.log
+!/runs/omega-demo/checkpoints.jsonl

@@ -1,0 +1,16 @@
+{
+  "name": "night-shift-omega",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Omega orchestration wrapper for Night Shift's read-only Rust triage pipeline",
+  "scripts": {
+    "triage": "node run.mjs",
+    "crash-demo": "node demo-crash.mjs"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.9.0",
+    "@future-agi/omega-memory": "1.9.0",
+    "@future-agi/omega-sdk": "1.9.0"
+  }
+}

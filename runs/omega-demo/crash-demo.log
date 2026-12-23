@@ -1,0 +1,10 @@
+[2026-12-23T16:32:30.266Z] checkpoint saved after completed=[input, triage, verify, stats], next=[morning_brief]
+[2026-12-23T16:32:30.272Z] pulling the plug: terminating the Omega worker while morning_brief runs
+[2026-12-23T16:32:30.394Z] worker exited with code=null signal=SIGKILL
+[2026-12-23T16:33:05.005Z] resumed status=succeeded steps=input,triage,verify,stats,morning_brief,final
+[2026-12-23T16:33:05.010Z] final brief source=omega-command-subagent:codex
+[2026-12-23T16:33:05.020Z] total workflow.step.started events=7; after resume=2
+[2026-12-23T16:33:05.021Z] night-shift issue_processed events=6 (expected 6, not 12)
+[2026-12-23T16:33:05.021Z] pull-the-plug verification=PASS
+[2026-12-23T16:33:05.021Z] worker stderr excerpt=(node:6372) [OMEGA_WORKFLOW_TOOL_JOURNAL_ABSENT] Warning: tool calls re-run on resume: no durable tool journal. Set up a tool journal, or move effects after the last workflowInterrupt() call; see https://docs.futureagi.com/docs/omega/orchestration/workflows-execution#pause-inside-a-tool-step
+(Use `n

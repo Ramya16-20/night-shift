@@ -1,5 +1,41 @@
 # Verification and Demo Evidence
 
+## Omega SDK crash/resume evidence (2026-12-23, `integrations/omega/`)
+
+Captured on Windows (PowerShell 5.1, Node `v24.21.0`, npm `11.19.0`) using
+`integrations/omega/package.json` with `@future-agi/omega-core`,
+`@future-agi/omega-sdk`, and `@future-agi/omega-memory` pinned to `1.9.0`
+(`npm install` added 4 packages). The timestamped demo and checkpoint logs are in
+[`../runs/omega-demo/`](../runs/omega-demo/). Full checkpoints and workflow
+results are local artifacts.
+
+Command: `cd integrations/omega; node demo-crash.mjs` (which spawns
+`run.mjs`, kills it with `SIGKILL`, then runs `run.mjs --resume`).
+
+Observed output from `runs/omega-demo/crash-demo.log` (UTC timestamps):
+
+```text
+[2026-12-23T16:32:30.266Z] checkpoint saved after completed=[input, triage, verify, stats], next=[morning_brief]
+[2026-12-23T16:32:30.272Z] pulling the plug: terminating the Omega worker while morning_brief runs
+[2026-12-23T16:32:30.394Z] worker exited with code=null signal=SIGKILL
+[2026-12-23T16:33:05.005Z] resumed status=succeeded steps=input,triage,verify,stats,morning_brief,final
+[2026-12-23T16:33:05.010Z] final brief source=omega-command-subagent:codex
+[2026-12-23T16:33:05.020Z] total workflow.step.started events=7; after resume=2
+[2026-12-23T16:33:05.021Z] night-shift issue_processed events=6 (expected 6, not 12)
+[2026-12-23T16:33:05.021Z] pull-the-plug verification=PASS
+```
+
+The updated `npm run crash-demo -- --codex` also passed at
+`2026-12-23T16:50:10.137Z`. Its event records identified the two restarted
+steps by name (`morning_brief`, `final`), and the Rust log again contained
+exactly six `issue_processed` events.
+
+Notes: Omega emitted `OMEGA_WORKFLOW_TOOL_JOURNAL_ABSENT` because no durable
+tool journal is configured; the unaffected pre-crash tool steps were restored
+from checkpoint state (verified by 2 post-resume step starts and 6 Rust
+`issue_processed` events). This is a short fixture run, **not** a ≥6-hour
+unattended run.
+
 ## Unreleased operator expansion verification (2026-12-23, PRs #21-#77)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
@@ -73,6 +109,8 @@ GitHub Actions CI on `main` run [`51345918805`](https://github.com/Ramya16-20/ni
 (commit `bda0f3f`, 203-test tree), and
 [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885)
 (commit `59ebacd`, 197-test tree) also completed with `success` across all jobs.
+
+**Later runs (not green, 2026-12-23 audit):** `main` run [`51356914563`](https://github.com/Ramya16-20/night-shift/actions/runs/51356914563) on `48f3a67` and run `51350858652` on `a836f37` concluded `failure` solely because the `test (macos-latest)` job was never acquired by a hosted runner (annotation: *"The job was not acquired by Runner of type hosted even after multiple attempts"*; notice: *"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."*). The other six jobs succeeded on both runs. PR #77 run `51356859003` had the same macOS cancellation, and runs `51347911163` (`be3c1d5`), `51344826647` (`1a1e06c`), and `51333645759` (`104e448`) were cancelled by `cancel-in-progress` concurrency when newer `main` pushes arrived. The last green `main` run remains `51345918805` (`3c02b27`, 230 tests); the current 233-test tree is locally verified and awaits a remote re-run.
 
 ### Operator command smoke (`stats`, `diff`, `config`, `verify-state`, `history`, filters, gates)
 

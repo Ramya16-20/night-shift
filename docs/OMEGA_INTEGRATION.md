@@ -1,13 +1,16 @@
 # Omega and Tirion Integration Status
 
-## What is implemented natively (Issue 05)
+Night Shift's triage core is a read-only Rust CLI. The Node.js orchestration wrapper in
+[`integrations/omega/`](../integrations/omega/) built on the official Future AGI
+packages (`@future-agi/omega-core`, `@future-agi/omega-sdk`,
+`@future-agi/omega-memory` `1.9.0`). The wrapper never writes to GitHub and does
+not move triage logic out of Rust.
 
-No verified Omega SDK or Tirion build specification is available in this
-environment. Night Shift does **not** fake an Omega SDK integration or introduce
-non-Rust code.
+## 1. Native durable workflow (Issue 05)
 
-Instead, Issue 05 implements the equivalent durable workflow behavior natively
-in pure Rust:
+The Rust binary provides the durable behavior and remains the single source of
+truth for classifications, duplicate detection, citation verification, reports,
+state, and exit codes:
 
 - **Explicit pipeline stages (`src/pipeline.rs`)**:
   `intake -> classify -> duplicates -> verify -> report` are exposed as separate
@@ -33,10 +36,130 @@ in pure Rust:
   Demo/test-only CLI flag that stops cleanly with exit code `75` after saving
   checkpoints for `N` newly classified issues without writing final reports.
 
-## What remains pending
+## 2. Omega orchestration wrapper (`integrations/omega/`)
 
-- **External Omega SDK adapter**: Connecting `stage_intake`, `stage_classify`,
-  `stage_duplicates`, `stage_verify`, and `stage_report` to an official Omega
-  Rust SDK/runtime once verified API documentation is provided.
-- **Tirion build integration**: Configuring Tirion build definitions once
-  official Tirion specs and environment support are available.
+`integrations/omega/` is a small, dependency-pinned Node.js project (`"type":
+"module"`, Node 22.18+, verified on Node `24.21.0`/npm `11.19.0`). Its files:
+
+| File | Purpose |
+| --- | --- |
+| `package.json`, `package-lock.json` | Pins `@future-agi/omega-core`, `@future-agi/omega-sdk`, and `@future-agi/omega-memory` at `1.9.0` |
+| `workflow.mjs` | Defines the Omega workflow, registers Night Shift tools, wires the Codex subagent, and saves checkpoints |
+| `run.mjs` | CLI entry point for a fresh run or `--resume` from `checkpoint.json` |
+| `demo-crash.mjs` | Starts the workflow, terminates it at the start of the morning-brief step, then resumes it in a new process |
+
+### Workflow
+
+The Omega workflow (`night-shift-omega-workflow`) runs these durable steps:
+
+1. `triage` — tool `night_shift_triage` spawns `night-shift triage --dry-run`
+   against the JSON fixture and writes `report.json` and `report.md`.
+2. `verify` — tool `night_shift_verify_state` spawns
+   `night-shift verify-state`.
+3. `stats` — tool `night_shift_stats` spawns `night-shift stats`.
+4. `morning_brief` — with `--codex`, Omega supervises a Codex CLI
+   worker through Omega's `CommandSubagentRunner` + `LocalSandbox` in
+   **read-only** sandbox mode. It receives Rust command output and an excerpt
+   of the report, which may contain fixture issue text. The default is a
+   deterministic offline brief. The Rust reports are authoritative.
+5. `final` — outputs the morning handover.
+
+The Rust binary is resolved from `NIGHT_SHIFT_BIN` or the newest local
+`target/{debug,release}/night-shift[.exe]`; the Codex binary can be overridden
+with `OMEGA_CODEX_BIN`.
+
+### Checkpoints and timestamped logs
+
+`checkpointSaver()` in `workflow.mjs` listens to Omega `AgentWorkflowRunner`
+events and writes under the selected run directory (default `runs/omega`):
+
+- `run.log` — JSON Lines with ISO-8601 UTC timestamps for every workflow event,
+  plus explicit `omega_run_started`, `omega_resume_requested`,
+  `omega_resume_completed`, and error markers.
+- `checkpoint.json` — atomically replaced (temp file + rename) after every
+  `workflow.checkpointed` event; holds the workflow run id, Omega checkpoint
+  (including completed/next nodes and state), and `savedAt`.
+- `checkpoints.jsonl` — append-only checkpoint history.
+- `last-result.json` — final workflow status, output, and step names.
+- `state/`, `out/` — Rust state and reports.
+
+To run:
+
+```sh
+cargo build --locked
+cd integrations/omega
+npm ci
+npm run triage
+npm run crash-demo
+npm run crash-demo -- --codex
+```
+
+Each new run needs a fresh `--run-dir`; interrupted runs accept `--resume`
+with their existing directory. The demo always creates its own directory.
+See [`integrations/omega/.env.example`](../integrations/omega/.env.example)
+for optional binary overrides.
+
+### Verified pull-the-plug evidence (2026-12-23)
+
+The timestamped capture is in [`runs/omega-demo/`](../runs/omega-demo/):
+
+| File | Contents |
+| --- | --- |
+| `crash-demo.log` | Timestamped test driver log, including `SIGKILL`, resume, step counts, and `pull-the-plug verification=PASS` |
+| `checkpoints.jsonl` | Checkpoint progression history |
+
+Full results and state are generated locally by the commands above.
+
+Observed results from that run:
+
+- Worker was killed with **`SIGKILL`** (`exit code=null signal=SIGKILL`) after the
+  checkpoint with `completed=[input, triage, verify, stats]`,
+  `next=[morning_brief]` was saved.
+- `node run.mjs --resume` completed with `status=succeeded` and steps
+  `input, triage, verify, stats, morning_brief, final`.
+- Only **2** workflow steps started after resume (`morning_brief` and `final`).
+- The Rust state log still contained exactly **6** `issue_processed` events
+  (not 12), proving triage was not repeated.
+- Final brief source was `omega-command-subagent:codex`.
+- The run triggers Omega's `OMEGA_WORKFLOW_TOOL_JOURNAL_ABSENT` warning because
+  no durable tool journal is configured; after resuming, completed tool steps
+  are restored from the checkpoint and not re-executed (verified by the step
+  and `issue_processed` counts above).
+
+## 3. Tirion status
+
+Tirion CLI was installed on 2026-12-23 from the official Sonar installer:
+
+- Version: `tirion 0.6.0.998+810b44006d6a`
+- Location: `%LOCALAPPDATA%\Programs\tirion\tirion.exe`
+- `tirion providers list` reports all providers as **not configured**
+  (`openai_codex` included); no API key or ChatGPT subscription is configured
+  for Tirion in this environment.
+- `tirion auth login` with `openai_codex` requires the provider profile to be
+  signed in via browser/device flow and was not completed. No Tirion session
+  has built or edited the repository yet, so the "built with Tirion" requirement
+  is **not yet verified**. No Tirion build transcript is claimed or fabricated.
+
+To complete it on a machine with Tirion sign-in available:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\tirion\tirion.exe" auth login --setup
+& "$env:LOCALAPPDATA\Programs\tirion\tirion.exe" --prompt "Run scripts/check.ps1 and summarize the results"
+```
+
+## Hackathon submission checklist (honest status)
+
+The [WeMakeDevs Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift)
+requires all of the following to qualify:
+
+| Requirement | Current status |
+| --- | --- |
+| Public GitHub repository with README and run instructions | **Complete** |
+| Working read-only overnight triage agents with morning report | **Complete** (Rust triage pipeline + Omega/Codex morning handover) |
+| Pull-the-plug restart/resume demonstration | **Complete** (native `--fail-after` resume/replay **and** real Omega `SIGKILL` resume in `runs/omega-demo/`) |
+| Built with Tirion | **Pending** — Tirion CLI installed, providers not authenticated; no Tirion build session yet |
+| Agents running on Omega | **Complete for short runs** — official Omega SDK workflow + supervised Codex subagent; not a 6-hour run |
+| Real unattended ≥6-hour run with timestamped log | **Pending** — requires real wall-clock time; never fabricated |
+| SonarQube Cloud project and passing quality gate on `main` | **Pending** — no SonarQube account/token/scanner configuration |
+| Demo video ≤3 minutes showing Tirion, Omega, and pull-the-plug test | **Partial** — the [2:12 YouTube demo](https://youtu.be/j79R86X0wMg) shows the recorded Omega restart. Tirion build footage is pending. |
+| Tirion/Omega feedback form and project submission | **Pending** — user-side accounts/browser steps |

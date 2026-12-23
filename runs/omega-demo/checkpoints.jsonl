@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-23T16:32:29.596Z","phase":"after_superstep","superstep":0,"next":["triage"]}
+{"timestamp":"2026-12-23T16:32:29.946Z","phase":"after_superstep","superstep":1,"next":["verify"]}
+{"timestamp":"2026-12-23T16:32:30.085Z","phase":"after_superstep","superstep":2,"next":["stats"]}
+{"timestamp":"2026-12-23T16:32:30.193Z","phase":"after_superstep","superstep":3,"next":["morning_brief"]}
+{"timestamp":"2026-12-23T16:33:04.758Z","phase":"after_superstep","superstep":4,"next":["final"]}
+{"timestamp":"2026-12-23T16:33:04.795Z","phase":"after_superstep","superstep":5,"next":[]}
+{"timestamp":"2026-12-23T16:33:04.803Z","phase":"finished","superstep":5,"next":[]}

@@ -132,6 +132,8 @@ Tag-triggered release archives and SHA-256 checksums are configured in
 - **Operator expansion CI on `main`** (run [`51345918805`](https://github.com/Ramya16-20/night-shift/actions/runs/51345918805), commit `3c02b27`, `success`): all jobs passed for the 230-test tree (`fmt, clippy, doc, test`, `test-matrix` on Linux/Windows/macOS, `MSRV (1.88.0)`, `Coverage (llvm-cov)`, and `cargo-deny`); earlier runs [`51343540528`](https://github.com/Ramya16-20/night-shift/actions/runs/51343540528), commit `949a92d` (228 tests), [`51341815661`](https://github.com/Ramya16-20/night-shift/actions/runs/51341815661), commit `63e15ec` (227 tests), [`51340024397`](https://github.com/Ramya16-20/night-shift/actions/runs/51340024397), commit `d2f63af` (226 tests), [`51336472390`](https://github.com/Ramya16-20/night-shift/actions/runs/51336472390), commit `0d9a0ed` (225 tests), [`51330145370`](https://github.com/Ramya16-20/night-shift/actions/runs/51330145370), commit `8cad644` (222 tests), [`51328496274`](https://github.com/Ramya16-20/night-shift/actions/runs/51328496274), commit `ee925aa` (221 tests), [`51327116160`](https://github.com/Ramya16-20/night-shift/actions/runs/51327116160), commit `fef60d4` (220 tests), [`51324992677`](https://github.com/Ramya16-20/night-shift/actions/runs/51324992677), commit `e936352` (219 tests), [`51322773465`](https://github.com/Ramya16-20/night-shift/actions/runs/51322773465), commit `3030f32` (216 tests), [`51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760), commit `2373dea` (214 tests), [`51314263744`](https://github.com/Ramya16-20/night-shift/actions/runs/51314263744), commit `6659e40` (212 tests), [`51311837792`](https://github.com/Ramya16-20/night-shift/actions/runs/51311837792), commit `f3a31e4` (211 tests), [`51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784), commit `bda0f3f` (203 tests), and [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885), commit `59ebacd` (197 tests), also passed all jobs.
 - **Release `v0.2.0`** (run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373), `success`): all four target builds and `Publish GitHub Release` succeeded. The [v0.2.0 release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) contains archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, each with a matching `SHA256SUMS-*.txt` file.
 
+**Latest CI status (2026-12-23 audit):** the latest `main` run for `48f3a67` ([`51356914563`](https://github.com/Ramya16-20/night-shift/actions/runs/51356914563)) and the prior `main` run for `a836f37` (`51350858652`) concluded `failure` **only** because GitHub could not acquire a macOS arm64 hosted runner. The other six jobs on each run succeeded. PR #77 run `51356859003` had the same macOS cancellation, and runs `51347911163`, `51344826647`, and `51333645759` were cancelled by `cancel-in-progress` concurrency. The last verified green `main` run remains `51345918805` on `3c02b27` for the 230-test tree; the current 233-test tree is locally verified and awaits a green remote re-run.
+
 ## Not run locally / pending external checks
 
 The following checks were **not** executed on the local Windows development
@@ -151,8 +153,9 @@ Actions runs above):
   verified offline via a scripted fake transport (`tests/llm.rs`) only.
 - **Real six-hour wall-clock watch run**: watch mode is verified via short
   fixture runs and fake-clock unit tests only.
-- **Omega SDK adapter / Tirion build**: no verified specs are available (see
-  [`OMEGA_INTEGRATION.md`](OMEGA_INTEGRATION.md)).
+- **Tirion build**: the CLI is installed; a build session is still pending.
+  The separate Omega fixture and restart test passed; see
+  [`OMEGA_INTEGRATION.md`](OMEGA_INTEGRATION.md).
 
 ## Known limitations
 
