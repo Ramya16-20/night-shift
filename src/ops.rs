@@ -12,8 +12,8 @@ use clap::CommandFactory;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{
-    Cli, CompletionsArgs, DecisionFilter, DiffArgs, DoctorArgs, ExplainArgs, InitArgs, ListArgs,
-    ReportArgs, StatsArgs,
+    CategoryFilter, Cli, CompletionsArgs, DecisionFilter, DiffArgs, DoctorArgs, ExplainArgs,
+    InitArgs, ListArgs, ReportArgs, StatsArgs,
 };
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
@@ -342,6 +342,28 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         };
         if !matches_filter {
             continue;
+        }
+
+        let matches_category = match args.category {
+            None => true,
+            Some(CategoryFilter::Bug) => record.classification.category == Category::Bug,
+            Some(CategoryFilter::Enhancement) => {
+                record.classification.category == Category::Enhancement
+            }
+            Some(CategoryFilter::Documentation) => {
+                record.classification.category == Category::Documentation
+            }
+            Some(CategoryFilter::Performance) => {
+                record.classification.category == Category::Performance
+            }
+            Some(CategoryFilter::Unknown) => record.classification.category == Category::Unknown,
+        };
+        if !matches_category {
+            continue;
+        }
+
+        if args.limit.is_some_and(|limit| output.issues.len() >= limit) {
+            break;
         }
 
         output.shown += 1;
