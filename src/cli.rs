@@ -93,6 +93,21 @@ pub enum DecisionFilter {
     Skipped,
 }
 
+/// Stored category filter for `night-shift list --category`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum CategoryFilter {
+    /// Crash, error, or incorrect-behavior reports.
+    Bug,
+    /// New capability or feature requests.
+    Enhancement,
+    /// Documentation updates or corrections.
+    Documentation,
+    /// Speed, memory, or scalability improvements.
+    Performance,
+    /// Issues whose classification could not be determined.
+    Unknown,
+}
+
 /// Options for the `list` subcommand.
 #[derive(Debug, clap::Args)]
 pub struct ListArgs {
@@ -103,6 +118,14 @@ pub struct ListArgs {
     /// Only list issues with this stored decision.
     #[arg(long, value_enum, value_name = "DECISION")]
     pub decision: Option<DecisionFilter>,
+
+    /// Only list issues with this stored classification category.
+    #[arg(long, value_enum, value_name = "CATEGORY")]
+    pub category: Option<CategoryFilter>,
+
+    /// Maximum number of filtered rows to print (must be >= 1).
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub limit: Option<usize>,
 
     /// Print the issue list as pretty-printed JSON.
     #[arg(long)]

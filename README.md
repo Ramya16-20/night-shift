@@ -178,7 +178,9 @@ Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted 
 | --- | --- | --- |
 | `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
 | `--decision <DECISION>` | all | Filter rows by stored decision: `suggested`, `needs_review`, or `skipped`. |
-| `--json` | off | Emit the list, counts, and source as pretty-printed JSON. |
+| `--category <CATEGORY>` | all | Filter rows by stored category: `bug`, `enhancement`, `documentation`, `performance`, or `unknown`. |
+| `--limit <N>` | unlimited | Maximum number of filtered rows to print after `--decision`/`--category` filtering (`>= 1`). |
+| `--json` | off | Emit the list, snapshot decision counts, and `shown` after filtering as pretty-printed JSON. |
 
 ### `night-shift stats [OPTIONS]`
 
