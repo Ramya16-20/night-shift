@@ -38,6 +38,7 @@ every command below.
    ```sh
    night-shift list --state-dir .night-shift
    night-shift stats --state-dir .night-shift
+   night-shift diff --from .night-shift-before --to .night-shift
    night-shift explain 101 --state-dir .night-shift
    ```
 
@@ -167,8 +168,12 @@ Add `--json` for machine-readable output.
 `stats` summarizes saved state offline: total issues, decision counts, category counts in
 fixed order, evidence coverage (`with_evidence`/`without_evidence`), issues with verified
 duplicate suggestions, issues with review reasons, and stored schema/pipeline versions. Add
-`--json` for machine-readable aggregates. Neither `list`, `stats`, nor `explain` modifies
-`state.json` or `log.jsonl`.
+`--json` for machine-readable aggregates. `diff --from <DIR> --to <DIR>` compares two
+snapshots offline and reports added, removed, and changed issues (decision, category,
+confidence, verified duplicate candidates) in ascending issue-number order, with `--json`
+emitting the same summary and per-issue fields. Neither `list`, `stats`, `diff`, nor `explain`
+modifies `state.json` or `log.jsonl`; both snapshots may point at the same directory to verify
+stability.
 
 ## Troubleshooting
 

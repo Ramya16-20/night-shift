@@ -1,5 +1,6 @@
-//! Operator commands: `init`, `report`, `list`, `stats`, `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `report`, `list`, `stats`, `diff`, `doctor`, `explain`, and `completions`.
 
+use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -11,8 +12,8 @@ use clap::CommandFactory;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{
-    Cli, CompletionsArgs, DecisionFilter, DoctorArgs, ExplainArgs, InitArgs, ListArgs, ReportArgs,
-    StatsArgs,
+    Cli, CompletionsArgs, DecisionFilter, DiffArgs, DoctorArgs, ExplainArgs, InitArgs, ListArgs,
+    ReportArgs, StatsArgs,
 };
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
@@ -566,6 +567,350 @@ fn render_stats_text(output: &StatsOutput) -> String {
     );
     let _ = writeln!(out, "reviews: with_reasons={}", output.with_review_reasons);
     out
+}
+
+/// One issue-level difference emitted by `night-shift diff`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct IssueDiff {
+    /// Issue number.
+    pub number: u64,
+    /// Kind of change: `added`, `removed`, or `changed`.
+    pub change: &'static str,
+    /// Changed fields in fixed order (`decision`, `category`, `confidence`, `duplicates`).
+    pub fields: Vec<&'static str>,
+    /// Baseline decision, or `null` for added issues.
+    pub from_decision: Option<&'static str>,
+    /// New decision, or `null` for removed issues.
+    pub to_decision: Option<&'static str>,
+    /// Baseline category, or `null` for added issues.
+    pub from_category: Option<&'static str>,
+    /// New category, or `null` for removed issues.
+    pub to_category: Option<&'static str>,
+    /// Baseline classification confidence, or `null` for added issues.
+    pub from_confidence: Option<f64>,
+    /// New classification confidence, or `null` for removed issues.
+    pub to_confidence: Option<f64>,
+    /// Baseline verified duplicate candidate issue numbers, sorted ascending.
+    pub from_duplicates: Option<Vec<u64>>,
+    /// New verified duplicate candidate issue numbers, sorted ascending.
+    pub to_duplicates: Option<Vec<u64>>,
+    /// Stored issue title when an issue payload is available.
+    pub title: Option<String>,
+}
+
+/// Aggregated output payload for `night-shift diff` (text and `--json`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiffOutput {
+    /// Human-readable source label for the baseline snapshot.
+    pub from_source: String,
+    /// Human-readable source label for the newer snapshot.
+    pub to_source: String,
+    /// Baseline state schema version.
+    pub from_schema_version: u32,
+    /// Newer state schema version.
+    pub to_schema_version: u32,
+    /// Baseline stored pipeline version.
+    pub from_pipeline_version: String,
+    /// Newer stored pipeline version.
+    pub to_pipeline_version: String,
+    /// Number of issues in the baseline snapshot.
+    pub from_issues: usize,
+    /// Number of issues in the newer snapshot.
+    pub to_issues: usize,
+    /// Issues present only in the newer snapshot.
+    pub added: usize,
+    /// Issues present only in the baseline snapshot.
+    pub removed: usize,
+    /// Issues present in both snapshots with at least one changed field.
+    pub changed: usize,
+    /// Issues present in both snapshots with identical compared fields.
+    pub unchanged: usize,
+    /// Added, removed, and changed issues sorted by ascending issue number.
+    pub changes: Vec<IssueDiff>,
+}
+
+/// Execute `night-shift diff` to compare two saved state snapshots offline.
+pub fn run_diff(args: &DiffArgs) -> Result<String, String> {
+    let from_snapshot = load_state_for_diff("from", &args.from)?;
+    let to_snapshot = load_state_for_diff("to", &args.to)?;
+
+    let mut output = DiffOutput {
+        from_source: display_source_label(&from_snapshot.source),
+        to_source: display_source_label(&to_snapshot.source),
+        from_schema_version: from_snapshot.schema_version,
+        to_schema_version: to_snapshot.schema_version,
+        from_pipeline_version: from_snapshot.pipeline_version.clone(),
+        to_pipeline_version: to_snapshot.pipeline_version.clone(),
+        from_issues: from_snapshot.issues.len(),
+        to_issues: to_snapshot.issues.len(),
+        added: 0,
+        removed: 0,
+        changed: 0,
+        unchanged: 0,
+        changes: Vec::new(),
+    };
+
+    let numbers: BTreeSet<u64> = from_snapshot
+        .issues
+        .keys()
+        .chain(to_snapshot.issues.keys())
+        .copied()
+        .collect();
+
+    for number in numbers {
+        match (
+            from_snapshot.issues.get(&number),
+            to_snapshot.issues.get(&number),
+        ) {
+            (None, Some(to_record)) => {
+                output.added += 1;
+                output.changes.push(IssueDiff {
+                    number,
+                    change: "added",
+                    fields: Vec::new(),
+                    from_decision: None,
+                    to_decision: Some(decision_label(to_record.verified.status)),
+                    from_category: None,
+                    to_category: Some(to_record.classification.category.as_str()),
+                    from_confidence: None,
+                    to_confidence: Some(to_record.classification.confidence),
+                    from_duplicates: None,
+                    to_duplicates: Some(duplicate_candidate_numbers(to_record)),
+                    title: to_record.issue.as_ref().map(|issue| issue.title.clone()),
+                });
+            }
+            (Some(from_record), None) => {
+                output.removed += 1;
+                output.changes.push(IssueDiff {
+                    number,
+                    change: "removed",
+                    fields: Vec::new(),
+                    from_decision: Some(decision_label(from_record.verified.status)),
+                    to_decision: None,
+                    from_category: Some(from_record.classification.category.as_str()),
+                    to_category: None,
+                    from_confidence: Some(from_record.classification.confidence),
+                    to_confidence: None,
+                    from_duplicates: Some(duplicate_candidate_numbers(from_record)),
+                    to_duplicates: None,
+                    title: from_record.issue.as_ref().map(|issue| issue.title.clone()),
+                });
+            }
+            (Some(from_record), Some(to_record)) => {
+                let from_duplicates = duplicate_candidate_numbers(from_record);
+                let to_duplicates = duplicate_candidate_numbers(to_record);
+                let mut fields = Vec::new();
+                if decision_label(from_record.verified.status)
+                    != decision_label(to_record.verified.status)
+                {
+                    fields.push("decision");
+                }
+                if from_record.classification.category != to_record.classification.category {
+                    fields.push("category");
+                }
+                if from_record.classification.confidence.to_bits()
+                    != to_record.classification.confidence.to_bits()
+                {
+                    fields.push("confidence");
+                }
+                if from_duplicates != to_duplicates {
+                    fields.push("duplicates");
+                }
+                if fields.is_empty() {
+                    output.unchanged += 1;
+                    continue;
+                }
+                output.changed += 1;
+                output.changes.push(IssueDiff {
+                    number,
+                    change: "changed",
+                    fields,
+                    from_decision: Some(decision_label(from_record.verified.status)),
+                    to_decision: Some(decision_label(to_record.verified.status)),
+                    from_category: Some(from_record.classification.category.as_str()),
+                    to_category: Some(to_record.classification.category.as_str()),
+                    from_confidence: Some(from_record.classification.confidence),
+                    to_confidence: Some(to_record.classification.confidence),
+                    from_duplicates: Some(from_duplicates),
+                    to_duplicates: Some(to_duplicates),
+                    title: to_record
+                        .issue
+                        .as_ref()
+                        .or(from_record.issue.as_ref())
+                        .map(|issue| issue.title.clone()),
+                });
+            }
+            (None, None) => {}
+        }
+    }
+
+    if args.json {
+        let mut json = serde_json::to_string_pretty(&output)
+            .map_err(|err| format!("failed to serialize diff JSON: {err}"))?;
+        json.push('\n');
+        Ok(json)
+    } else {
+        Ok(render_diff_text(&output))
+    }
+}
+
+fn load_state_for_diff(label: &str, dir: &Path) -> Result<StateSnapshot, String> {
+    let store = StateStore::new(dir);
+    let state_path = store.state_path();
+    let snapshot = store
+        .load_raw_if_exists()
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "no state found for --{label} at {}; run triage first",
+                state_path.display()
+            )
+        })?;
+    if snapshot.schema_version != STATE_SCHEMA_VERSION {
+        return Err(StateError::IncompatibleSchemaVersion {
+            path: state_path,
+            found: snapshot.schema_version,
+            expected: STATE_SCHEMA_VERSION,
+        }
+        .to_string());
+    }
+    Ok(snapshot)
+}
+
+fn duplicate_candidate_numbers(record: &IssueRecord) -> Vec<u64> {
+    let mut numbers: Vec<u64> = record
+        .verified
+        .duplicates
+        .iter()
+        .map(|duplicate| duplicate.candidate_number)
+        .collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+fn render_diff_text(output: &DiffOutput) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "from: {}", output.from_source);
+    let _ = writeln!(out, "to: {}", output.to_source);
+    let _ = writeln!(
+        out,
+        "versions: from=schema_version:{} pipeline_version:{} to=schema_version:{} pipeline_version:{}",
+        output.from_schema_version,
+        output.from_pipeline_version,
+        output.to_schema_version,
+        output.to_pipeline_version
+    );
+    let _ = writeln!(
+        out,
+        "issues: from={} to={}",
+        output.from_issues, output.to_issues
+    );
+    let _ = writeln!(
+        out,
+        "summary: added={} removed={} changed={} unchanged={}",
+        output.added, output.removed, output.changed, output.unchanged
+    );
+    for change in &output.changes {
+        let title = change
+            .title
+            .as_deref()
+            .map(sanitize_inline_title)
+            .unwrap_or_else(|| "(issue payload not stored)".to_string());
+        match change.change {
+            "added" => {
+                let _ = writeln!(
+                    out,
+                    "+ #{} added: {}/{} confidence={:.2} duplicates={} title={}",
+                    change.number,
+                    change.to_decision.unwrap_or("unknown"),
+                    change.to_category.unwrap_or("unknown"),
+                    change.to_confidence.unwrap_or(0.0),
+                    format_duplicate_numbers(change.to_duplicates.as_deref().unwrap_or(&[])),
+                    title
+                );
+            }
+            "removed" => {
+                let _ = writeln!(
+                    out,
+                    "- #{} removed: {}/{} confidence={:.2} duplicates={} title={}",
+                    change.number,
+                    change.from_decision.unwrap_or("unknown"),
+                    change.from_category.unwrap_or("unknown"),
+                    change.from_confidence.unwrap_or(0.0),
+                    format_duplicate_numbers(change.from_duplicates.as_deref().unwrap_or(&[])),
+                    title
+                );
+            }
+            _ => {
+                let _ = writeln!(
+                    out,
+                    "~ #{} changed: {} (title={})",
+                    change.number,
+                    change.fields.join(", "),
+                    title
+                );
+                for field in &change.fields {
+                    match *field {
+                        "decision" => {
+                            let _ = writeln!(
+                                out,
+                                "  decision: {} -> {}",
+                                change.from_decision.unwrap_or("unknown"),
+                                change.to_decision.unwrap_or("unknown")
+                            );
+                        }
+                        "category" => {
+                            let _ = writeln!(
+                                out,
+                                "  category: {} -> {}",
+                                change.from_category.unwrap_or("unknown"),
+                                change.to_category.unwrap_or("unknown")
+                            );
+                        }
+                        "confidence" => {
+                            let _ = writeln!(
+                                out,
+                                "  confidence: {:.2} -> {:.2}",
+                                change.from_confidence.unwrap_or(0.0),
+                                change.to_confidence.unwrap_or(0.0)
+                            );
+                        }
+                        "duplicates" => {
+                            let _ = writeln!(
+                                out,
+                                "  duplicates: {} -> {}",
+                                format_duplicate_numbers(
+                                    change.from_duplicates.as_deref().unwrap_or(&[])
+                                ),
+                                format_duplicate_numbers(
+                                    change.to_duplicates.as_deref().unwrap_or(&[])
+                                )
+                            );
+                        }
+                        other => {
+                            let _ = writeln!(out, "  {other}: changed");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn format_duplicate_numbers(numbers: &[u64]) -> String {
+    if numbers.is_empty() {
+        "[]".to_string()
+    } else {
+        format!(
+            "[{}]",
+            numbers
+                .iter()
+                .map(|number| format!("#{number}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
 }
 
 /// Execute `night-shift doctor`, remaining offline unless `args.online` is set.

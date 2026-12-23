@@ -4,7 +4,9 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use night_shift::model::Category;
 use night_shift::state::{StateSnapshot, StateStore, LOG_FILE, STATE_FILE};
+use night_shift::verify::Status;
 use serde_json::Value;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -82,6 +84,7 @@ fn top_level_help_lists_all_operator_commands() {
         "report",
         "list",
         "stats",
+        "diff",
         "doctor",
         "explain",
         "completions",
@@ -452,6 +455,245 @@ fn stats_rejects_missing_state_and_incompatible_schema() {
     assert_eq!(bad.status.code(), Some(1));
     let bad_stderr = String::from_utf8(bad.stderr).unwrap();
     assert!(bad_stderr.contains("schema_version"), "{bad_stderr}");
+}
+
+#[test]
+fn diff_reports_added_removed_and_changed_issues_with_json() {
+    let temp = TempDir::new("diff-changes");
+    let from_dir = temp.path.join("from");
+    let from_out = temp.path.join("from-out");
+    run_fixture_triage(&from_dir, &from_out);
+
+    let to_dir = temp.path.join("to");
+    let to_out = temp.path.join("to-out");
+    run_fixture_triage(&to_dir, &to_out);
+
+    let to_store = StateStore::new(&to_dir);
+    let mut snapshot = to_store.load_raw_if_exists().unwrap().unwrap();
+
+    // #101: decision, category, and confidence change.
+    {
+        let record = snapshot.issues.get_mut(&101).unwrap();
+        record.verified.status = Status::NeedsHumanReview;
+        record.verified.reasons = vec!["diff test review".to_string()];
+        record.classification.category = Category::Documentation;
+        record.classification.confidence = 0.1234;
+    }
+    // #102: verified duplicate suggestion removed.
+    snapshot
+        .issues
+        .get_mut(&102)
+        .unwrap()
+        .verified
+        .duplicates
+        .clear();
+    // #104: removed.
+    snapshot.issues.remove(&104);
+    // #107: added, with stored title.
+    {
+        let mut record = snapshot.issues[&103].clone();
+        record.number = 107;
+        if let Some(issue) = record.issue.as_mut() {
+            issue.number = 107;
+            issue.title = "New feature request".to_string();
+            issue.html_url = "https://github.com/example/night-shift/issues/107".to_string();
+        }
+        snapshot.issues.insert(107, record);
+    }
+    to_store.save_snapshot(&snapshot).unwrap();
+
+    let from_state_before = fs::read(from_dir.join(STATE_FILE)).unwrap();
+    let to_state_before = fs::read(to_dir.join(STATE_FILE)).unwrap();
+    let to_log_before = fs::read(to_dir.join(LOG_FILE)).unwrap();
+
+    let text_out = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        text_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&text_out.stderr)
+    );
+    let text = String::from_utf8(text_out.stdout).unwrap();
+    assert!(text.contains("from: fixture "), "{text}");
+    assert!(text.contains("to: fixture "), "{text}");
+    assert!(
+        text.contains(
+            "versions: from=schema_version:1 pipeline_version:rules-v1/dup-weighted-jaccard-v1"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("to=schema_version:1 pipeline_version:rules-v1/dup-weighted-jaccard-v1"),
+        "{text}"
+    );
+    assert!(text.contains("issues: from=6 to=6"), "{text}");
+    assert!(
+        text.contains("summary: added=1 removed=1 changed=2 unchanged=3"),
+        "{text}"
+    );
+    for needle in [
+        "+ #107 added: suggested/enhancement confidence=0.84 duplicates=[] title=New feature request",
+        "- #104 removed: suggested/documentation confidence=0.79 duplicates=[] title=README quickstart has the wrong binary name",
+        "~ #101 changed: decision, category, confidence (title=Crash when saving a filtered report)",
+        "  decision: suggested -> needs_review",
+        "  category: bug -> documentation",
+        "  confidence: 0.83 -> 0.12",
+        "~ #102 changed: duplicates (title=App crashes saving report with Overdue filter)",
+        "  duplicates: [#101] -> []",
+    ] {
+        assert!(text.contains(needle), "missing {needle:?} in:\n{text}");
+    }
+    assert!(
+        text.find("~ #101").unwrap() < text.find("~ #102").unwrap(),
+        "changes must be sorted by issue number:\n{text}"
+    );
+
+    let json_out = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(parsed["from_issues"], Value::from(6));
+    assert_eq!(parsed["to_issues"], Value::from(6));
+    assert_eq!(parsed["added"], Value::from(1));
+    assert_eq!(parsed["removed"], Value::from(1));
+    assert_eq!(parsed["changed"], Value::from(2));
+    assert_eq!(parsed["unchanged"], Value::from(3));
+    assert_eq!(
+        parsed["from_pipeline_version"],
+        Value::from("rules-v1/dup-weighted-jaccard-v1")
+    );
+    let changes = parsed["changes"].as_array().unwrap();
+    let numbers = changes
+        .iter()
+        .map(|change| change["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers, vec![101, 102, 104, 107]);
+
+    let changed_101 = &changes[0];
+    assert_eq!(changed_101["change"], Value::from("changed"));
+    assert_eq!(
+        changed_101["fields"],
+        serde_json::json!(["decision", "category", "confidence"])
+    );
+    assert_eq!(changed_101["from_decision"], Value::from("suggested"));
+    assert_eq!(changed_101["to_decision"], Value::from("needs_review"));
+    assert_eq!(changed_101["from_category"], Value::from("bug"));
+    assert_eq!(changed_101["to_category"], Value::from("documentation"));
+
+    let changed_102 = &changes[1];
+    assert_eq!(changed_102["fields"], serde_json::json!(["duplicates"]));
+    assert_eq!(changed_102["from_duplicates"], serde_json::json!([101]));
+    assert_eq!(changed_102["to_duplicates"], serde_json::json!([]));
+
+    let removed_104 = &changes[2];
+    assert_eq!(removed_104["change"], Value::from("removed"));
+    assert_eq!(removed_104["to_decision"], Value::Null);
+    assert_eq!(
+        removed_104["title"],
+        Value::from("README quickstart has the wrong binary name")
+    );
+
+    let added_107 = &changes[3];
+    assert_eq!(added_107["change"], Value::from("added"));
+    assert_eq!(added_107["from_decision"], Value::Null);
+    assert_eq!(added_107["to_decision"], Value::from("suggested"));
+    assert_eq!(added_107["title"], Value::from("New feature request"));
+
+    assert_eq!(
+        fs::read(from_dir.join(STATE_FILE)).unwrap(),
+        from_state_before
+    );
+    assert_eq!(fs::read(to_dir.join(STATE_FILE)).unwrap(), to_state_before);
+    assert_eq!(fs::read(to_dir.join(LOG_FILE)).unwrap(), to_log_before);
+}
+
+#[test]
+fn diff_handles_identical_snapshots_and_rejects_errors() {
+    let temp = TempDir::new("diff-identical");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let text_out = run_cli(&[
+        "diff",
+        "--from",
+        state_dir.to_str().unwrap(),
+        "--to",
+        state_dir.to_str().unwrap(),
+    ]);
+    assert_eq!(text_out.status.code(), Some(0));
+    let text = String::from_utf8(text_out.stdout).unwrap();
+    assert!(
+        text.contains("summary: added=0 removed=0 changed=0 unchanged=6"),
+        "{text}"
+    );
+
+    let json_out = run_cli(&[
+        "diff",
+        "--from",
+        state_dir.to_str().unwrap(),
+        "--to",
+        state_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(parsed["changes"], serde_json::json!([]));
+    assert_eq!(parsed["unchanged"], Value::from(6));
+
+    let missing_from = run_cli(&[
+        "diff",
+        "--from",
+        temp.path.join("absent").to_str().unwrap(),
+        "--to",
+        state_dir.to_str().unwrap(),
+    ]);
+    assert_eq!(missing_from.status.code(), Some(1));
+    let stderr = String::from_utf8(missing_from.stderr).unwrap();
+    assert!(stderr.contains("no state found for --from"), "{stderr}");
+
+    let missing_to = run_cli(&[
+        "diff",
+        "--from",
+        state_dir.to_str().unwrap(),
+        "--to",
+        temp.path.join("absent").to_str().unwrap(),
+    ]);
+    assert_eq!(missing_to.status.code(), Some(1));
+    let stderr = String::from_utf8(missing_to.stderr).unwrap();
+    assert!(stderr.contains("no state found for --to"), "{stderr}");
+
+    let bad_dir = temp.path.join("bad-schema");
+    let mut bad_snapshot = StateSnapshot::new("fixture:test.json");
+    bad_snapshot.schema_version = 42;
+    StateStore::new(&bad_dir)
+        .save_snapshot(&bad_snapshot)
+        .unwrap();
+    let bad = run_cli(&[
+        "diff",
+        "--from",
+        state_dir.to_str().unwrap(),
+        "--to",
+        bad_dir.to_str().unwrap(),
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    let bad_stderr = String::from_utf8(bad.stderr).unwrap();
+    assert!(bad_stderr.contains("schema_version"), "{bad_stderr}");
+
+    let misuse = run_cli(&["diff", "--from", state_dir.to_str().unwrap()]);
+    assert_eq!(misuse.status.code(), Some(2));
 }
 
 #[test]
