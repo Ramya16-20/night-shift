@@ -87,6 +87,7 @@ fn top_level_help_lists_all_operator_commands() {
         "diff",
         "config",
         "verify-state",
+        "history",
         "doctor",
         "explain",
         "completions",
@@ -1283,6 +1284,144 @@ fn completions_generate_scripts_and_reject_invalid_shell() {
 
     let bad = run_cli(&["completions", "cmdexe"]);
     assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn history_summarizes_log_events_with_limit_and_json() {
+    let temp = TempDir::new("history");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    let text_out = run_cli(&["history", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(
+        text_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&text_out.stderr)
+    );
+    let text = String::from_utf8(text_out.stdout).unwrap();
+    assert!(text.contains("log: "), "{text}");
+    assert!(text.contains("total_events: "), "{text}");
+    assert!(text.contains("count run_started: 1"), "{text}");
+    assert!(text.contains("count issue_processed: 6"), "{text}");
+    assert!(text.contains("count checkpoint_saved: 6"), "{text}");
+    assert!(text.contains("count run_completed: 1"), "{text}");
+    assert!(
+        text.contains("run_completed processed=6 reused=0 duplicates_recomputed=0 total_issues=6"),
+        "{text}"
+    );
+    let recent_index = text.find("recent (").unwrap();
+    let first_event_line = text[recent_index..].lines().nth(1).unwrap();
+    assert!(
+        first_event_line.contains("run_completed"),
+        "newest event must be first: {first_event_line}"
+    );
+
+    let limited = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(limited.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&limited.stdout).unwrap();
+    assert!(parsed["total_events"].as_u64().unwrap() >= 14);
+    let counts = parsed["counts"].as_array().unwrap();
+    let issue_count = counts
+        .iter()
+        .find(|entry| entry["event"] == "issue_processed")
+        .unwrap();
+    assert_eq!(issue_count["count"], Value::from(6));
+    let events = parsed["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["event"], Value::from("run_completed"));
+    assert_eq!(events[1]["event"], Value::from("checkpoint_saved"));
+    assert!(events[0]["timestamp"].as_u64().is_some());
+
+    // Extra rate-limited event exercises message sanitization and Option rendering.
+    let extra_log = format!(
+        "{}\n{}\n",
+        String::from_utf8_lossy(&log_before).trim_end(),
+        serde_json::json!({
+            "event": "rate_limited",
+            "timestamp": 1700000000u64,
+            "cycle": 1,
+            "status": 403,
+            "requested_wait_ms": null,
+            "wait_ms": 1000,
+            "capped": true,
+            "message": "slow\ndown"
+        })
+    );
+    fs::write(state_dir.join(LOG_FILE), extra_log).unwrap();
+    let rate = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--limit",
+        "1",
+    ]);
+    assert_eq!(rate.status.code(), Some(0));
+    let rate_text = String::from_utf8(rate.stdout).unwrap();
+    assert!(rate_text.contains("count rate_limited: 1"), "{rate_text}");
+    assert!(
+        rate_text.contains("requested_wait_ms=none wait_ms=1000 capped=true message=slow down"),
+        "{rate_text}"
+    );
+    assert!(!rate_text.contains("slow\ndown"), "{rate_text}");
+    // History never mutates state, and leaves the log byte-identical.
+    assert_eq!(fs::read(state_dir.join(STATE_FILE)).unwrap(), state_before);
+    let log_before_edit = fs::read(state_dir.join(LOG_FILE)).unwrap();
+    let again = run_cli(&["history", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(again.status.code(), Some(0));
+    assert_eq!(fs::read(state_dir.join(LOG_FILE)).unwrap(), log_before_edit);
+}
+
+#[test]
+fn history_rejects_missing_log_malformed_lines_and_bad_limit() {
+    let temp = TempDir::new("history-errors");
+    let missing = run_cli(&[
+        "history",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    let missing_stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(
+        missing_stderr.contains("no log found at"),
+        "{missing_stderr}"
+    );
+
+    let bad_dir = temp.path.join("bad");
+    fs::create_dir_all(&bad_dir).unwrap();
+    fs::write(
+        bad_dir.join(LOG_FILE),
+        "{\"event\":\"run_started\",\"timestamp\":1,\"source\":\"x\"}\nnot-json\n",
+    )
+    .unwrap();
+    let malformed = run_cli(&["history", "--state-dir", bad_dir.to_str().unwrap()]);
+    assert_eq!(malformed.status.code(), Some(1));
+    let malformed_stderr = String::from_utf8(malformed.stderr).unwrap();
+    assert!(
+        malformed_stderr.contains("failed to parse log event at ")
+            && malformed_stderr.contains(":2:"),
+        "{malformed_stderr}"
+    );
+
+    let zero_limit = run_cli(&[
+        "history",
+        "--state-dir",
+        bad_dir.to_str().unwrap(),
+        "--limit",
+        "0",
+    ]);
+    assert_eq!(zero_limit.status.code(), Some(2));
 }
 
 #[test]

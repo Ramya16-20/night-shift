@@ -41,6 +41,7 @@ every command below.
    night-shift diff --from .night-shift-before --to .night-shift
    night-shift config --json
    night-shift verify-state --state-dir .night-shift
+   night-shift history --state-dir .night-shift --limit 10
    night-shift explain 101 --state-dir .night-shift
    ```
 
@@ -166,6 +167,10 @@ recomputed `content_hash` from stored payloads, and the ascending `basis_hash` c
 Legacy records without stored payloads are counted in `without_payload` and skip the
 payload hash check. It prints `valid: false` with error rows and exits `1` when corruption
 is detected, without modifying state or logs.
+
+`history` parses `log.jsonl` offline, summarizes event counts by type, and lists the most
+recent events newest-first (`--limit`, default 20) with control-character-sanitized
+one-line summaries. Malformed lines fail with the 1-based line number.
 
 `doctor` checks configuration, report formats, state-directory writability, state-source
 compatibility, `log.jsonl` parseability, and token env-var presence without printing secret
