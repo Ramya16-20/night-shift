@@ -39,6 +39,7 @@ every command below.
    night-shift list --state-dir .night-shift
    night-shift stats --state-dir .night-shift
    night-shift diff --from .night-shift-before --to .night-shift
+   night-shift config --json
    night-shift explain 101 --state-dir .night-shift
    ```
 
@@ -155,6 +156,9 @@ night-shift doctor --config night-shift.toml --state-dir .night-shift --fixture 
 night-shift doctor --online --state-dir .night-shift
 night-shift doctor --json
 ```
+
+`config` prints the validated effective configuration as TOML (or JSON with `--json`)
+without reading or writing state, and never prints secret values (only env-var names).
 
 `doctor` checks configuration, report formats, state-directory writability, state-source
 compatibility, `log.jsonl` parseability, and token env-var presence without printing secret
