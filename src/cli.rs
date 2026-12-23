@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
-use crate::config::MAX_JOBS;
+use crate::config::{DEFAULT_CONFIG_FILE, MAX_JOBS};
 
 /// Default fixture path when neither `--fixture` nor `--repo` is provided.
 pub const DEFAULT_FIXTURE_PATH: &str = "fixtures/issues.json";
@@ -29,12 +29,26 @@ pub struct Cli {
 pub enum Command {
     /// Fetch issues from a local fixture or read-only GitHub repository.
     Triage(TriageArgs),
+    /// Write a starter `night-shift.toml` configuration template.
+    Init(InitArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
     Explain(ExplainArgs),
     /// Generate shell completion scripts to stdout.
     Completions(CompletionsArgs),
+}
+
+/// Options for the `init` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct InitArgs {
+    /// Destination path for the generated configuration template.
+    #[arg(long, value_name = "PATH", default_value = DEFAULT_CONFIG_FILE)]
+    pub output: PathBuf,
+
+    /// Overwrite an existing configuration file.
+    #[arg(long)]
+    pub force: bool,
 }
 
 /// Options for the `doctor` subcommand.
