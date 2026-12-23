@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#55)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#56)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#55 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#56 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **211 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **212 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 38 | 0 | 0 |
+| `tests/ops.rs` | 39 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **211** | **0** | **0** |
+| **Total** | **212** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -303,6 +303,17 @@ count run_completed: 1
 count run_started: 1
 recent (1):
 1700002000 run_completed processed=3 reused=0 duplicates_recomputed=0 total_issues=3
+```
+
+`doctor --state-dir $tmp\missing --fail-on-warn` (exit `3`, warning output printed, missing directory not created):
+
+```text
+[ok] config: source=built-in defaults; min_confidence=0.60, duplicate_threshold=0.35, max_suggestions=3, report_formats=markdown,json, api_base=https://api.github.com, token_env=GITHUB_TOKEN
+[ok] report_formats: valid (markdown,json)
+[warn] state_dir: 'C:\Users\DELL\AppData\Local\Temp\ns-doctor-gate-warn\missing' does not exist yet (will be created on first run)
+[ok] state: 'C:\Users\DELL\AppData\Local\Temp\ns-doctor-gate-warn\missing\state.json' not present yet (will be created on first run)
+[ok] log: 'C:\Users\DELL\AppData\Local\Temp\ns-doctor-gate-warn\missing\log.jsonl' not present yet
+[warn] credentials: env var 'GITHUB_TOKEN' is unset or blank (optional for public repos; lower rate limits apply)
 ```
 
 `report --state-dir $tmp\state --out $tmp\out --check` (exit `0`, no files written).
