@@ -43,13 +43,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed `night-shift doctor` text output to replace control characters in check names/details with spaces so each status line stays one line; `--json` preserves raw details escaped by JSON.
 - Fixed `night-shift explain` text output to replace control characters in free-form stored fields (issue title, state, issue and evidence-source URLs, and review reasons) with spaces, preventing terminal escape/manipulation sequences while preserving raw stored values in `--json` output and leaving clean fixtures byte-identical.
 - Fixed `night-shift list` decision counts (`suggested`/`needs_review`/`skipped`) to always reflect the full snapshot even when `--limit` or other row filters stop iteration early.
 
 ### Documentation
 
 - Added CLI parsing contract unit tests covering `report --check`/`--json` requirement and formats, `list` filters/sorting/search/CSV conflict/defaults, `history` event and gate lists/invalid values, and `stats`/`diff`/`verify-state`/`doctor`/`config`/`init`/`explain` flags, conflicts, and defaults.
-- Refreshed test counts (**207** tests: 85 unit, 36 ops integration), captured operator command smoke evidence (`stats`, `stats --fail-if-needs-review`, `list` filters/CSV/search, sorting, `config`, `verify-state`, `history`, `report --check`, `diff`, `diff --fail-on-change`), and remote CI run `51299979784` across `README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `docs/ARCHITECTURE.md`, `docs/CI_CD.md`, `PLAN.md`, and `CHANGELOG.md`; preserved earlier 0.2.0/0.1.0 historical evidence captures.
+- Refreshed test counts (**208** tests: 86 unit, 36 ops integration), captured operator command smoke evidence (`stats`, `stats --fail-if-needs-review`, `list` filters/CSV/search, sorting, `config`, `verify-state`, `history`, `report --check`, `diff`, `diff --fail-on-change`), and remote CI run `51299979784` across `README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `docs/ARCHITECTURE.md`, `docs/CI_CD.md`, `PLAN.md`, and `CHANGELOG.md`; preserved earlier 0.2.0/0.1.0 historical evidence captures.
 - Refreshed test counts and post-release documentation for the unreleased `init`/`report`/`list` commands, operations runbook, and verification scripts (`README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md` unreleased section, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/OPERATIONS.md`, `docs/CI_CD.md`, `PLAN.md`); clarified that `report` rebuilds the `Source` label from the canonical fingerprint (relative fixture paths normalize to absolute paths).
 - Updated `README.md`, `docs/CI_CD.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `PLAN.md`, and `CONTRIBUTING.md` with verified remote CI, `v0.2.0` release, MSRV `1.88.0`, `cargo-deny`, and coverage results.
 
