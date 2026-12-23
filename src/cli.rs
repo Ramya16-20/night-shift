@@ -152,6 +152,17 @@ pub struct StatsArgs {
     pub fail_if_needs_review: bool,
 }
 
+/// Change kind filter for `night-shift diff --change`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ChangeFilter {
+    /// Issues present only in the newer snapshot.
+    Added,
+    /// Issues present only in the baseline snapshot.
+    Removed,
+    /// Issues present in both snapshots with changed fields.
+    Changed,
+}
+
 /// Options for the `diff` subcommand.
 #[derive(Debug, clap::Args)]
 pub struct DiffArgs {
@@ -162,6 +173,10 @@ pub struct DiffArgs {
     /// Newer state directory containing `state.json`.
     #[arg(long, value_name = "DIR")]
     pub to: PathBuf,
+
+    /// Only report changes of this kind.
+    #[arg(long, value_enum, value_name = "KIND")]
+    pub change: Option<ChangeFilter>,
 
     /// Print the comparison as pretty-printed JSON.
     #[arg(long)]
