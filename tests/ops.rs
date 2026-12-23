@@ -811,6 +811,107 @@ fn list_shows_stored_decisions_supports_filters_and_json() {
 }
 
 #[test]
+fn list_supports_category_and_limit_filters() {
+    let temp = TempDir::new("list-filters");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let bug_out = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--category",
+        "bug",
+        "--json",
+    ]);
+    assert_eq!(bug_out.status.code(), Some(0));
+    let bug_json: Value = serde_json::from_slice(&bug_out.stdout).unwrap();
+    assert_eq!(bug_json["total_issues"], Value::from(6));
+    assert_eq!(bug_json["shown"], Value::from(2));
+    assert_eq!(bug_json["suggested"], Value::from(4));
+    assert_eq!(bug_json["needs_review"], Value::from(1));
+    assert_eq!(bug_json["skipped"], Value::from(1));
+    let bug_numbers = bug_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(bug_numbers, vec![101, 102]);
+
+    let unknown_text = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--category",
+        "unknown",
+    ]);
+    assert_eq!(unknown_text.status.code(), Some(0));
+    let unknown = String::from_utf8(unknown_text.stdout).unwrap();
+    assert!(
+        unknown.contains("issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)"),
+        "{unknown}"
+    );
+    assert!(unknown.contains("#105"), "{unknown}");
+    assert!(!unknown.contains("#101"), "{unknown}");
+
+    let limited = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(limited.status.code(), Some(0));
+    let limited_json: Value = serde_json::from_slice(&limited.stdout).unwrap();
+    assert_eq!(limited_json["shown"], Value::from(2));
+    let limited_numbers = limited_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(limited_numbers, vec![101, 102]);
+
+    let combined = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "suggested",
+        "--category",
+        "documentation",
+        "--limit",
+        "5",
+        "--json",
+    ]);
+    assert_eq!(combined.status.code(), Some(0));
+    let combined_json: Value = serde_json::from_slice(&combined.stdout).unwrap();
+    assert_eq!(combined_json["shown"], Value::from(1));
+    assert_eq!(combined_json["issues"][0]["number"], Value::from(104));
+
+    let invalid_category = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--category",
+        "security",
+    ]);
+    assert_eq!(invalid_category.status.code(), Some(2));
+
+    let zero_limit = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--limit",
+        "0",
+    ]);
+    assert_eq!(zero_limit.status.code(), Some(2));
+}
+
+#[test]
 fn list_sanitizes_control_characters_and_handles_missing_issue_payloads() {
     let temp = TempDir::new("list-legacy");
     let state_dir = temp.path.join("state");
