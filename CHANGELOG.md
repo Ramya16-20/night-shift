@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Triggered and verified the tag-triggered release workflow for `v0.2.0` (run `51257709373`, 2026-12-23): published the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) with Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64` archives plus matching `SHA256SUMS-*.txt` files.
 - Merged Dependabot PRs #10 (`actions/checkout` `4` to `7`) and #9 (`sha2` `0.10` to `0.11`).
 
+### Fixed
+
+- Fixed `night-shift list` decision counts (`suggested`/`needs_review`/`skipped`) to always reflect the full snapshot even when `--limit` or other row filters stop iteration early.
+
 ### Documentation
 
 - Refreshed test counts and post-release documentation for the unreleased `init`/`report`/`list` commands, operations runbook, and verification scripts (`README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md` unreleased section, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/OPERATIONS.md`, `docs/CI_CD.md`, `PLAN.md`); clarified that `report` rebuilds the `Source` label from the canonical fingerprint (relative fixture paths normalize to absolute paths).
