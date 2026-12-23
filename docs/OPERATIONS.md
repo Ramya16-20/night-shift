@@ -202,13 +202,14 @@ single JSON object (`out_dir`, `source`, `files`, `all_match`) with the same exi
 `--json` without `--check` is rejected by CLI validation.
 
 `list` prints stored decisions sorted by issue number; combine `--decision`, `--category`,
-`--search <TEXT>` (case-insensitive substring over stored titles), `--min-confidence`,
+`--search <TEXT>` (case-insensitive substring over stored titles),
+`--label <LABEL>` (case-insensitive exact-label match), `--min-confidence`,
 `--with-duplicates`, `--sort number|confidence|duplicates`, and
 `--limit` to narrow or prioritize rows while keeping full-snapshot decision counts in the
 header. `--sort confidence` lists highest-confidence issues first and `--sort duplicates`
 lists issues with the most verified duplicate suggestions first, both tie-breaking by
 issue number and applying `--limit` after sorting. Records without stored payloads never
-match `--search`.
+match `--search` or `--label`.
 `--csv` exports the filtered rows with header `number,decision,category,confidence,duplicate_count,title`
 and neutralizes text cells starting with `=`, `+`, `-`, or `@` via a leading apostrophe.
 
