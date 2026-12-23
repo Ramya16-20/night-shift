@@ -350,6 +350,10 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "N", value_parser = parse_issue_number)]
     pub issue: Option<u64>,
 
+    /// Exclude issue-linked events (`issue_processed`/`checkpoint_saved`) for this issue number from the recent list.
+    #[arg(long, value_name = "N", value_parser = parse_issue_number)]
+    pub exclude_issue: Option<u64>,
+
     /// Only include watch-cycle events with this cycle number (`>= 1`).
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub cycle: Option<usize>,
@@ -1062,6 +1066,8 @@ mod tests {
             "rate",
             "--issue",
             "103",
+            "--exclude-issue",
+            "106",
             "--cycle",
             "2",
             "--event",
@@ -1086,6 +1092,7 @@ mod tests {
         assert_eq!(args.until, Some(1_700_001_000));
         assert_eq!(args.search.as_deref(), Some("rate"));
         assert_eq!(args.issue, Some(103));
+        assert_eq!(args.exclude_issue, Some(106));
         assert_eq!(args.cycle, Some(2));
         assert_eq!(
             args.event,
@@ -1121,6 +1128,7 @@ mod tests {
         assert_eq!(default_args.until, None);
         assert_eq!(default_args.search, None);
         assert_eq!(default_args.issue, None);
+        assert_eq!(default_args.exclude_issue, None);
         assert_eq!(default_args.cycle, None);
         assert!(default_args.event.is_empty());
         assert!(default_args.exclude_event.is_empty());
@@ -1137,6 +1145,10 @@ mod tests {
             assert!(
                 Cli::try_parse_from(["night-shift", "history", "--issue", bad]).is_err(),
                 "expected invalid --issue value '{bad}' to fail"
+            );
+            assert!(
+                Cli::try_parse_from(["night-shift", "history", "--exclude-issue", bad]).is_err(),
+                "expected invalid --exclude-issue value '{bad}' to fail"
             );
             assert!(
                 Cli::try_parse_from(["night-shift", "history", "--cycle", bad]).is_err(),
