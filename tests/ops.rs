@@ -2004,6 +2004,124 @@ fn history_filters_recent_events_by_type_with_limits_and_full_counts() {
 }
 
 #[test]
+fn history_fail_on_event_gate_checks_full_log_with_exit_three() {
+    let temp = TempDir::new("history-gate");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let clean = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-on-event",
+        "rate_limited",
+    ]);
+    assert_eq!(
+        clean.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    let clean_text = String::from_utf8(clean.stdout).unwrap();
+    assert!(clean_text.contains("total_events: 14"), "{clean_text}");
+
+    let log_path = state_dir.join(LOG_FILE);
+    let original_log = fs::read_to_string(&log_path).unwrap();
+    let extended_log = format!(
+        "{}{}\n",
+        original_log,
+        serde_json::json!({
+            "event": "rate_limited",
+            "timestamp": 1700000000u64,
+            "cycle": 1,
+            "status": 403,
+            "requested_wait_ms": 5000,
+            "wait_ms": 1000,
+            "capped": true,
+            "message": "slow down"
+        })
+    );
+    fs::write(&log_path, &extended_log).unwrap();
+
+    let tripped = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-on-event",
+        "rate_limited",
+    ]);
+    assert_eq!(tripped.status.code(), Some(3));
+    let tripped_text = String::from_utf8(tripped.stdout).unwrap();
+    assert!(tripped_text.contains("total_events: 15"), "{tripped_text}");
+    assert!(
+        tripped_text.contains("count rate_limited: 1"),
+        "{tripped_text}"
+    );
+    assert!(
+        tripped_text.contains("rate_limited cycle=1 status=403"),
+        "{tripped_text}"
+    );
+
+    // Gate checks the full log even when the recent list is filtered and limited.
+    let filtered = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "run_started",
+        "--limit",
+        "1",
+        "--fail-on-event",
+        "rate_limited",
+        "--json",
+    ]);
+    assert_eq!(filtered.status.code(), Some(3));
+    let filtered_json: Value = serde_json::from_slice(&filtered.stdout).unwrap();
+    assert_eq!(filtered_json["total_events"], Value::from(15));
+    let filtered_events = filtered_json["events"].as_array().unwrap();
+    assert_eq!(filtered_events.len(), 1);
+    assert_eq!(filtered_events[0]["event"], Value::from("run_started"));
+    let rate_count = filtered_json["counts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["event"] == "rate_limited")
+        .unwrap();
+    assert_eq!(rate_count["count"], Value::from(1));
+
+    let comma = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-on-event",
+        "run_completed,rate_limited",
+    ]);
+    assert_eq!(comma.status.code(), Some(3));
+
+    let run_completed = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-on-event",
+        "run_completed",
+    ]);
+    assert_eq!(run_completed.status.code(), Some(3));
+
+    let invalid = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-on-event",
+        "not_an_event",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+
+    // Gate runs never mutate state or the log.
+    assert_eq!(fs::read_to_string(&log_path).unwrap(), extended_log);
+}
+
+#[test]
 fn history_rejects_missing_log_malformed_lines_and_bad_limit() {
     let temp = TempDir::new("history-errors");
     let missing = run_cli(&[
