@@ -208,6 +208,8 @@ pub enum ListSort {
     Confidence,
     /// Most verified duplicate suggestions first, tie-breaking by issue number.
     Duplicates,
+    /// Review-needed issues first, then suggested, then skipped; ties break by issue number.
+    Decision,
 }
 
 /// Options for the `stats` subcommand.
@@ -855,6 +857,13 @@ mod tests {
         assert!(args.with_duplicates);
         assert_eq!(args.min_duplicates, Some(2));
         assert_eq!(args.sort, ListSort::Confidence);
+
+        let by_decision = Cli::try_parse_from(["night-shift", "list", "--sort", "decision"])
+            .expect("valid decision sort");
+        let Some(Command::List(by_decision_args)) = by_decision.command else {
+            panic!("expected list command");
+        };
+        assert_eq!(by_decision_args.sort, ListSort::Decision);
         assert!(args.csv);
         assert!(!args.json);
 
