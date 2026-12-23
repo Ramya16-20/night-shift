@@ -4545,6 +4545,103 @@ fn stats_gates_exit_three_for_review_or_empty_state() {
 }
 
 #[test]
+fn stats_gate_fails_when_review_reasons_present() {
+    let temp = TempDir::new("stats-reasons-gate");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    // Fixture #105 and #106 carry review reasons, so the gate fails with output printed first.
+    let text = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-if-review-reasons",
+    ]);
+    assert_eq!(text.status.code(), Some(3));
+    assert!(text.stderr.is_empty());
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(stdout.contains("reviews: with_reasons=2"), "{stdout}");
+
+    let json = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+        "--fail-if-review-reasons",
+    ]);
+    assert_eq!(json.status.code(), Some(3));
+    let parsed: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(parsed["with_review_reasons"], Value::from(2));
+
+    // Default behavior is unchanged without the gate flag.
+    let default = run_cli(&["stats", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(default.status.code(), Some(0));
+
+    // Clearing all stored reasons lets the gate pass, including with other gates.
+    let clean_dir = temp.path.join("no-reasons");
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.remove(&102);
+    for record in snapshot.issues.values_mut() {
+        record.verified.reasons.clear();
+    }
+    StateStore::new(&clean_dir)
+        .save_snapshot(&snapshot)
+        .unwrap();
+    let clean = run_cli(&[
+        "stats",
+        "--state-dir",
+        clean_dir.to_str().unwrap(),
+        "--fail-if-review-reasons",
+        "--fail-if-duplicates",
+        "--json",
+    ]);
+    assert_eq!(
+        clean.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    let clean_parsed: Value = serde_json::from_slice(&clean.stdout).unwrap();
+    assert_eq!(clean_parsed["with_review_reasons"], Value::from(0));
+    assert_eq!(clean_parsed["with_duplicate_suggestions"], Value::from(0));
+
+    // An empty snapshot has no review reasons, so this gate alone passes.
+    let empty_dir = temp.path.join("empty");
+    StateStore::new(&empty_dir)
+        .save_snapshot(&StateSnapshot::new("fixture:empty.json"))
+        .unwrap();
+    let empty = run_cli(&[
+        "stats",
+        "--state-dir",
+        empty_dir.to_str().unwrap(),
+        "--fail-if-review-reasons",
+    ]);
+    assert_eq!(empty.status.code(), Some(0));
+    let empty_stdout = String::from_utf8(empty.stdout).unwrap();
+    assert!(
+        empty_stdout.contains("reviews: with_reasons=0"),
+        "{empty_stdout}"
+    );
+
+    let missing = run_cli(&[
+        "stats",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+        "--fail-if-review-reasons",
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "stats must not modify state"
+    );
+}
+
+#[test]
 fn stats_gate_fails_when_duplicate_suggestions_present() {
     let temp = TempDir::new("stats-duplicates-gate");
     let state_dir = temp.path.join("state");

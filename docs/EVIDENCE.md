@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#70)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#71)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#70 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#71 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **226 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **227 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 52 | 0 | 0 |
+| `tests/ops.rs` | 53 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **226** | **0** | **0** |
+| **Total** | **227** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -117,6 +117,19 @@ reviews: with_reasons=2
 ```
 
 `stats --state-dir $tmp\state --fail-if-duplicates` (exit `3`; same output printed first, since fixture #102 has a verified duplicate suggestion):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+state: schema_version=1 pipeline_version=rules-v1/dup-weighted-jaccard-v1
+issues: 6
+decisions: suggested=4 needs_review=1 skipped=1
+categories: bug=2 enhancement=1 documentation=1 performance=1 unknown=1
+evidence: with_evidence=5 without_evidence=1
+duplicates: with_duplicates=1
+reviews: with_reasons=2
+```
+
+`stats --state-dir $tmp\state --fail-if-review-reasons` (exit `3`; same output printed first, since fixture #105/#106 have stored review reasons):
 
 ```text
 source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
