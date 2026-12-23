@@ -214,11 +214,11 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `207` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `208` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
-| Unit tests (`src/`) | 85 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity and source-label display, CLI parsing/contracts, config validation, watch loop, operator formatters/history/verify-state rendering |
+| Unit tests (`src/`) | 86 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity and source-label display, CLI parsing/contracts, config validation, watch loop, operator formatters/doctor safety/history/verify-state rendering |
 | `tests/checkpoints.rs` | 4 | Counting-classifier resume, basis invalidation, state mismatch rejection, replay byte equality |
 | `tests/cli.rs` | 16 | Help/version, flag conflicts, `--format`, `--config`, error codes, end-to-end fixture runs |
 | `tests/config.rs` | 6 | TOML discovery, precedence, unknown-key rejection, config fingerprint compatibility |

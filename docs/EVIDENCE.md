@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#51)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#52)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#51 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#52 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,13 +19,13 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **207 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **208 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
 | Test target | Passed | Failed | Ignored |
 | --- | ---: | ---: | ---: |
-| Unit tests (`src/lib.rs`) | 85 | 0 | 0 |
+| Unit tests (`src/lib.rs`) | 86 | 0 | 0 |
 | Binary unit tests (`src/main.rs`) | 0 | 0 | 0 |
 | `tests/checkpoints.rs` | 4 | 0 | 0 |
 | `tests/cli.rs` | 16 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **207** | **0** | **0** |
+| **Total** | **208** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 

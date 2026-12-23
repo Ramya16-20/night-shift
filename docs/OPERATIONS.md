@@ -183,7 +183,9 @@ Malformed lines fail with the 1-based line number.
 `doctor` checks configuration, report formats, state-directory writability, state-source
 compatibility, `log.jsonl` parseability, and token env-var presence without printing secret
 values. It never creates a missing state directory. Add `--online` only when you want a
-read-only `GET <api_base>/rate_limit` connectivity check.
+read-only `GET <api_base>/rate_limit` connectivity check. Text output replaces control
+characters in check names/details with spaces so status lines stay one per check;
+`--json` emits raw details escaped by JSON.
 
 `explain <NUMBER>` reads only `state.json` and prints the decision, category, confidence,
 verbatim evidence, duplicate suggestions, review reasons, and short content/basis hashes.
