@@ -188,7 +188,9 @@ Add `--json` for machine-readable output.
 `report` regenerates reports from saved state offline. Add `--check` to compare expected
 bytes with existing files under `--out`: it prints `match`/`missing`/`drift` per format,
 does not create the directory or rewrite files, and exits `3` when any file is missing or
-different (exit `0` when all match).
+different (exit `0` when all match). With `--check --json`, the same result is emitted as a
+single JSON object (`out_dir`, `source`, `files`, `all_match`) with the same exit code;
+`--json` without `--check` is rejected by CLI validation.
 
 `list` prints stored decisions sorted by issue number; combine `--decision`, `--category`,
 `--min-confidence`, `--with-duplicates`, `--sort number|confidence|duplicates`, and
