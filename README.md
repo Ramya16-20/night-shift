@@ -117,6 +117,7 @@ cargo run -- report --state-dir .night-shift --out .night-shift/out --format mar
 
 # 7. Operator commands
 cargo run -- doctor --fixture fixtures/issues.json --state-dir .night-shift
+cargo run -- list --state-dir .night-shift
 cargo run -- explain 101 --state-dir .night-shift
 cargo run -- completions powershell
 ```
@@ -166,6 +167,16 @@ Strictly offline report regeneration from `<state-dir>/state.json`: reconstructs
 | `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
 | `--out <DIR>` | `.night-shift/out` | Directory for regenerated report files. |
 | `--format <FORMAT>` | `markdown,json` (or `[report].formats`) | Report format(s): `markdown`, `json`, `csv`, `html` (comma-separated or repeated). |
+
+### `night-shift list [OPTIONS]`
+
+Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted by ascending issue number. Text rows show issue number, decision, category, confidence, duplicate count, and a control-character-sanitized title (or `(issue payload not stored)` for legacy records); `--json` emits a deterministic JSON object with full-snapshot decision counts and filtered rows.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
+| `--decision <DECISION>` | all | Filter rows by stored decision: `suggested`, `needs_review`, or `skipped`. |
+| `--json` | off | Emit the list, counts, and source as pretty-printed JSON. |
 
 ### `night-shift doctor [OPTIONS]`
 

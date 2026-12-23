@@ -80,6 +80,7 @@ fn top_level_help_lists_all_operator_commands() {
         "triage",
         "init",
         "report",
+        "list",
         "doctor",
         "explain",
         "completions",
@@ -339,6 +340,160 @@ fn report_rejects_state_without_stored_issue_payload() {
     assert!(stderr.contains("101"), "{stderr}");
     assert!(stderr.contains("re-run triage"), "{stderr}");
     assert!(!regenerated_out.exists());
+}
+
+#[test]
+fn list_shows_stored_decisions_supports_filters_and_json() {
+    let temp = TempDir::new("list");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let all = run_cli(&["list", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(all.status.code(), Some(0));
+    let text = String::from_utf8(all.stdout).unwrap();
+    assert!(text.contains("source: fixture "), "{text}");
+    assert!(
+        text.contains("issues: 6 (shown 6; suggested=4 needs_review=1 skipped=1)"),
+        "{text}"
+    );
+    for needle in [
+        "#101",
+        "#105",
+        "#106",
+        "Crash when saving a filtered report",
+        "It broke again",
+    ] {
+        assert!(text.contains(needle), "missing {needle:?} in:\n{text}");
+    }
+    assert!(
+        text.find("#101").unwrap() < text.find("#106").unwrap(),
+        "issues must be sorted:\n{text}"
+    );
+
+    let json_out = run_cli(&["list", "--state-dir", state_dir.to_str().unwrap(), "--json"]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(parsed["total_issues"], Value::from(6));
+    assert_eq!(parsed["shown"], Value::from(6));
+    assert_eq!(parsed["suggested"], Value::from(4));
+    assert_eq!(parsed["needs_review"], Value::from(1));
+    assert_eq!(parsed["skipped"], Value::from(1));
+    let issues = parsed["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 6);
+    assert_eq!(issues[0]["number"], Value::from(101));
+    assert_eq!(issues[0]["decision"], Value::from("suggested"));
+    assert_eq!(issues[0]["category"], Value::from("bug"));
+    assert_eq!(
+        issues[0]["title"],
+        Value::from("Crash when saving a filtered report")
+    );
+    let issue_102 = issues
+        .iter()
+        .find(|entry| entry["number"].as_u64() == Some(102))
+        .unwrap();
+    assert_eq!(issue_102["duplicate_count"], Value::from(1));
+    let issue_105 = issues
+        .iter()
+        .find(|entry| entry["number"].as_u64() == Some(105))
+        .unwrap();
+    assert_eq!(issue_105["decision"], Value::from("needs_review"));
+    let issue_106 = issues
+        .iter()
+        .find(|entry| entry["number"].as_u64() == Some(106))
+        .unwrap();
+    assert_eq!(issue_106["decision"], Value::from("skipped"));
+
+    let skipped = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "skipped",
+    ]);
+    assert_eq!(skipped.status.code(), Some(0));
+    let skipped_text = String::from_utf8(skipped.stdout).unwrap();
+    assert!(
+        skipped_text.contains("issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)"),
+        "{skipped_text}"
+    );
+    assert!(skipped_text.contains("#106"), "{skipped_text}");
+    assert!(!skipped_text.contains("#101"), "{skipped_text}");
+
+    let review = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "needs_review",
+        "--json",
+    ]);
+    assert_eq!(review.status.code(), Some(0));
+    let review_json: Value = serde_json::from_slice(&review.stdout).unwrap();
+    assert_eq!(review_json["shown"], Value::from(1));
+    assert_eq!(review_json["issues"].as_array().unwrap().len(), 1);
+    assert_eq!(review_json["issues"][0]["number"], Value::from(105));
+
+    let invalid = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "bogus",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+
+    let missing = run_cli(&[
+        "list",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    let missing_stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(
+        missing_stderr.contains("no state found at"),
+        "{missing_stderr}"
+    );
+}
+
+#[test]
+fn list_sanitizes_control_characters_and_handles_missing_issue_payloads() {
+    let temp = TempDir::new("list-legacy");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.get_mut(&101).unwrap().issue = None;
+    snapshot
+        .issues
+        .get_mut(&102)
+        .unwrap()
+        .issue
+        .as_mut()
+        .unwrap()
+        .title = "Line1\nLine2\u{1b}[31m".to_string();
+    store.save_snapshot(&snapshot).unwrap();
+
+    let text_out = run_cli(&["list", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(text_out.status.code(), Some(0));
+    let text = String::from_utf8(text_out.stdout).unwrap();
+    assert!(text.contains("(issue payload not stored)"), "{text}");
+    assert!(text.contains("Line1 Line2 [31m"), "{text}");
+    assert!(!text.contains('\u{1b}'), "escape byte leaked: {text:?}");
+    assert_eq!(
+        text.lines().count(),
+        8,
+        "header plus six issues expected:\n{text}"
+    );
+
+    let json_out = run_cli(&["list", "--state-dir", state_dir.to_str().unwrap(), "--json"]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    let issues = parsed["issues"].as_array().unwrap();
+    assert!(issues[0]["title"].is_null());
+    assert_eq!(issues[1]["title"], Value::from("Line1\nLine2\u{1b}[31m"));
 }
 
 #[test]
