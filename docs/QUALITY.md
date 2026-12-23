@@ -20,7 +20,8 @@ Verified on Windows (PowerShell 5.1) with the toolchain at
 `Cargo.toml` declares `rust-version = "1.88"`, aligned with all runtime
 dependencies and test-only dev-dependency `proptest 1.12.0` (which declares
 `rust-version = "1.88"`). The Rust `1.88.0` toolchain is **not** installed
-locally and has **not** been verified here.
+locally, but the GitHub Actions `msrv` job passed on `1.88.0` on 2026-12-23
+(see below).
 
 ## Checks executed locally (`0.2.0`, 2026-12-23)
 
@@ -88,21 +89,26 @@ Tag-triggered release archives and SHA-256 checksums are configured in
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). See
 [`CI_CD.md`](CI_CD.md) for full details.
 
+## Verified on GitHub Actions (`0.2.0`, 2026-12-23)
+
+- **CI on `main`** (run [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971), `success`): all five jobs passed — `check` (fmt, clippy, rustdoc with warnings denied, tests), `test-matrix` on `ubuntu-latest`, `windows-latest`, and `macos-latest`, `msrv` on Rust `1.88.0`, `coverage` (`cargo-llvm-cov` LCOV artifact), and `deny` (`cargo-deny` reading `deny.toml`).
+- **Release `v0.2.0`** (run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373), `success`): all four target builds and `Publish GitHub Release` succeeded. The [v0.2.0 release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) contains archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, each with a matching `SHA256SUMS-*.txt` file.
+
 ## Not run locally / pending external checks
 
-The following checks were **not** executed in this environment and no results
-are claimed:
+The following checks were **not** executed on the local Windows development
+machine and no local results are claimed (some are covered by the GitHub
+Actions runs above):
 
 - **SonarQube scan**: neither a SonarQube server nor `sonar-scanner` is
   available here, and Rust language analyzer support in the target instance is
   unverified.
-- **Remote GitHub Actions execution**: `.github/workflows/ci.yml` and
-  `.github/workflows/release.yml` have not yet been executed on GitHub Actions.
-- **MSRV `1.88.0` toolchain verification**: only `rustc 1.100.1` is installed
-  locally.
-- **`cargo-deny`**: not installed locally (`deny.toml` has not been checked via
-  `cargo deny check`).
-- **`cargo-llvm-cov` / `cargo-audit`**: not installed locally.
+- **Local MSRV `1.88.0` toolchain**: only `rustc 1.100.1` is installed
+  locally; the `msrv` job passed remotely on `1.88.0`.
+- **Local `cargo-deny`**: not installed locally; the `deny` job passed remotely.
+- **Local `cargo-llvm-cov` / `cargo-audit`**: not installed locally (coverage is
+  produced remotely by the `coverage` job; `[advisories]` in `deny.toml`
+  provides RustSec advisory checks in CI).
 - **Live LLM API call**: optional LLM classifier (`hybrid` / `llm` modes) is
   verified offline via a scripted fake transport (`tests/llm.rs`) only.
 - **Real six-hour wall-clock watch run**: watch mode is verified via short

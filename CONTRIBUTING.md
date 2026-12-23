@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Night Shift (`night-shift`).
 
 - **Rust toolchain** with `rustfmt` and `clippy`:
   - **Tested locally with:** Rust `1.100.1` (`rustc`, `cargo`, `clippy`, `rustfmt`)
-  - **Declared MSRV:** `1.88` (in `Cargo.toml`, matching dependency requirements; not locally tested on `1.88`)
+  - **Declared MSRV:** `1.88` (in `Cargo.toml`, matching dependency requirements; verified in GitHub Actions on `1.88.0`, not installed locally)
 - On Windows (PowerShell), if Cargo is not on `PATH`:
 
 ```powershell
