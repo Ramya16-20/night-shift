@@ -173,10 +173,12 @@ which is useful before gating CI on full payload coverage.
 `history` parses `log.jsonl` offline, summarizes event counts by type, and lists the most
 recent events newest-first (`--limit`, default 20) with control-character-sanitized
 one-line summaries. `--event <EVENT>` (comma-separated or repeated) filters only the
-recent event list by event type while `total_events` and `counts` remain full-log.
+recent event list by event type and `--since <RFC3339>` filters it to events at or after
+an inclusive RFC3339 cutoff (timezone offsets accepted) while `total_events` and `counts`
+remain full-log.
 `--fail-on-event <EVENT>` (comma-separated or repeated) is a CI gate that checks the full
 log and exits `3` after printing output when any matching event type is present, regardless
-of `--event`/`--limit` filters; it is useful for failing pipelines on `rate_limited` or
+of `--event`/`--since`/`--limit` filters; it is useful for failing pipelines on `rate_limited` or
 `run_interrupted` logs.
 Malformed lines fail with the 1-based line number.
 

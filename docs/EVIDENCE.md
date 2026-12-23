@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#54)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#55)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#54 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#55 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,13 +19,13 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **209 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **211 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
 | Test target | Passed | Failed | Ignored |
 | --- | ---: | ---: | ---: |
-| Unit tests (`src/lib.rs`) | 86 | 0 | 0 |
+| Unit tests (`src/lib.rs`) | 87 | 0 | 0 |
 | Binary unit tests (`src/main.rs`) | 0 | 0 | 0 |
 | `tests/checkpoints.rs` | 4 | 0 | 0 |
 | `tests/cli.rs` | 16 | 0 | 0 |
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 37 | 0 | 0 |
+| `tests/ops.rs` | 38 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **209** | **0** | **0** |
+| **Total** | **211** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -278,6 +278,31 @@ count run_started: 1
 recent (2):
 1798015858 run_completed processed=6 reused=0 duplicates_recomputed=0 total_issues=6
 1798015858 run_started source=fixture:\\?\C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+```
+
+`history --state-dir $tmp\state --since 2023-11-14T22:15:00Z` (exit `0`; recent list filtered by inclusive cutoff, counts full-log):
+
+```text
+log: C:\Users\DELL\AppData\Local\Temp\ns-history-since\state\log.jsonl
+total_events: 3
+count rate_limited: 1
+count run_completed: 1
+count run_started: 1
+recent (2):
+1700002000 run_completed processed=3 reused=0 duplicates_recomputed=0 total_issues=3
+1700001000 rate_limited cycle=1 status=403 requested_wait_ms=none wait_ms=100 capped=true message=slow down
+```
+
+`history --since 2023-11-14T22:40:00Z --event run_completed --limit 1 --fail-on-event rate_limited` (exit `3`; gate still inspects full log):
+
+```text
+log: C:\Users\DELL\AppData\Local\Temp\ns-history-since\state\log.jsonl
+total_events: 3
+count rate_limited: 1
+count run_completed: 1
+count run_started: 1
+recent (1):
+1700002000 run_completed processed=3 reused=0 duplicates_recomputed=0 total_issues=3
 ```
 
 `report --state-dir $tmp\state --out $tmp\out --check` (exit `0`, no files written).
