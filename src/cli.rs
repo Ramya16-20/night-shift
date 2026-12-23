@@ -87,6 +87,10 @@ pub struct ReportArgs {
     /// Compare regenerated report bytes with existing files under `--out` without writing; exit 3 on missing or drifted files.
     #[arg(long)]
     pub check: bool,
+
+    /// Print `--check` results as pretty-printed JSON (requires `--check`).
+    #[arg(long, requires = "check")]
+    pub json: bool,
 }
 
 /// Stored decision filter for `night-shift list --decision`.
