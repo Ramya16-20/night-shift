@@ -438,6 +438,7 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
     }
 
     let mut entries: Vec<ListEntry> = Vec::new();
+    let search_query = args.search.as_ref().map(|query| query.to_lowercase());
 
     for (&number, record) in &snapshot.issues {
         let matches_filter = match args.decision {
@@ -466,6 +467,16 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         };
         if !matches_category {
             continue;
+        }
+
+        if let Some(query) = &search_query {
+            let matches_search = record
+                .issue
+                .as_ref()
+                .is_some_and(|issue| issue.title.to_lowercase().contains(query));
+            if !matches_search {
+                continue;
+            }
         }
 
         if let Some(min_confidence) = args.min_confidence {

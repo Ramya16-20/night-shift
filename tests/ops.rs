@@ -1301,6 +1301,118 @@ fn list_supports_sorting_by_confidence_and_duplicates() {
 }
 
 #[test]
+fn list_filters_by_case_insensitive_title_search() {
+    let temp = TempDir::new("list-search");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let report = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "REPORT",
+        "--json",
+    ]);
+    assert_eq!(
+        report.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&report.stderr)
+    );
+    let report_json: Value = serde_json::from_slice(&report.stdout).unwrap();
+    let report_numbers: Vec<u64> = report_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(report_numbers, vec![101, 102, 103]);
+    assert_eq!(report_json["shown"], Value::from(3));
+    assert_eq!(report_json["suggested"], Value::from(4));
+    assert_eq!(report_json["needs_review"], Value::from(1));
+    assert_eq!(report_json["skipped"], Value::from(1));
+
+    let combined = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "report",
+        "--decision",
+        "suggested",
+        "--sort",
+        "confidence",
+        "--json",
+    ]);
+    assert_eq!(combined.status.code(), Some(0));
+    let combined_json: Value = serde_json::from_slice(&combined.stdout).unwrap();
+    let combined_numbers: Vec<u64> = combined_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(combined_numbers, vec![103, 101, 102]);
+
+    let exact = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "add csv",
+    ]);
+    assert_eq!(exact.status.code(), Some(0));
+    let exact_text = String::from_utf8(exact.stdout).unwrap();
+    assert!(exact_text.contains("shown 1;"), "{exact_text}");
+    assert!(
+        exact_text.contains("#103   suggested    enhancement"),
+        "{exact_text}"
+    );
+    assert!(!exact_text.contains("#101"), "{exact_text}");
+
+    let none = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "no such title",
+        "--json",
+    ]);
+    assert_eq!(none.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert_eq!(none_json["shown"], Value::from(0));
+    assert_eq!(none_json["issues"], serde_json::json!([]));
+    assert_eq!(none_json["total_issues"], Value::from(6));
+    assert_eq!(none_json["suggested"], Value::from(4));
+
+    // Legacy records without stored payloads never match a title search.
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.get_mut(&103).unwrap().issue = None;
+    store.save_snapshot(&snapshot).unwrap();
+    let legacy = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "report",
+        "--json",
+    ]);
+    assert_eq!(legacy.status.code(), Some(0));
+    let legacy_json: Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    let legacy_numbers: Vec<u64> = legacy_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(legacy_numbers, vec![101, 102]);
+    assert_eq!(legacy_json["suggested"], Value::from(4));
+}
+
+#[test]
 fn list_supports_confidence_and_duplicate_filters() {
     let temp = TempDir::new("list-quality-filters");
     let state_dir = temp.path.join("state");
