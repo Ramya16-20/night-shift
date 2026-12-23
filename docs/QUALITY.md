@@ -140,9 +140,8 @@ The following checks were **not** executed on the local Windows development
 machine and no local results are claimed (some are covered by the GitHub
 Actions runs above):
 
-- **SonarQube scan**: neither a SonarQube server nor `sonar-scanner` is
-  available here, and Rust language analyzer support in the target instance is
-  unverified.
+- **SonarQube Cloud** ran automatic analysis and reported a passing `main`
+  quality gate on `28b8b70`. See [`EVIDENCE.md`](EVIDENCE.md#sonarqube-cloud-2026-12-23).
 - **Local MSRV `1.88.0` toolchain**: only `rustc 1.100.1` is installed
   locally; the `msrv` job passed remotely on `1.88.0`.
 - **Local `cargo-deny`**: not installed locally; the `deny` job passed remotely.

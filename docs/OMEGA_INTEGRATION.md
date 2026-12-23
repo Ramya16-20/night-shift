@@ -146,6 +146,6 @@ requires all of the following to qualify:
 | Tirion build | Verified contribution: resume-argument validation |
 | Agents running on Omega | **Complete for short runs** — official Omega SDK workflow + supervised Codex subagent; not a 6-hour run |
 | Real unattended ≥6-hour run with timestamped log | **Pending** — requires real wall-clock time; never fabricated |
-| SonarQube Cloud project and passing quality gate on `main` | **Pending** — no SonarQube account/token/scanner configuration |
-| Demo video ≤3 minutes showing Tirion, Omega, and pull-the-plug test | **Partial** — the [2:12 YouTube demo](https://youtu.be/j79R86X0wMg) shows the recorded Omega restart. Tirion build footage is pending. |
-| Tirion/Omega feedback form and project submission | **Pending** — user-side accounts/browser steps |
+| SonarQube Cloud quality gate on `main` | [Passed](https://sonarcloud.io/project/overview?id=Ramya16-20_night-shift) on `28b8b70` |
+| Demo video ≤3 minutes | [2:33 YouTube demo](https://youtu.be/40BZ08bzE6s) with Tirion's patch, the fixture run, and the Omega restart |
+| Tirion/Omega feedback form and project submission | The submission requires a six-hour log; the short demo does not qualify. |

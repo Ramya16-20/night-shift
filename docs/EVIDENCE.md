@@ -1,5 +1,13 @@
 # Verification and Demo Evidence
 
+## SonarQube Cloud (2026-12-23)
+
+The imported [SonarQube Cloud project](https://sonarcloud.io/project/overview?id=Ramya16-20_night-shift)
+ran automatic analysis on `main`. The analysis at `17:34:33Z` covered commit
+`28b8b70bae9749ea0d17dc8bad6c7ab5eac172cc`. The
+[quality gate API](https://sonarcloud.io/api/qualitygates/project_status?projectKey=Ramya16-20_night-shift&branch=main)
+returned `OK` with all evaluated new-code conditions passing.
+
 ## Tirion build session (2026-12-23)
 
 Tirion `0.6.0.998`, session `sess_b628cb4ed92d5720`, used the ChatGPT

@@ -151,8 +151,8 @@ Night Shift was developed for the [WeMakeDevs Night Shift hackathon](https://www
 | Built with **Tirion** (Sonar coding agent) | Tirion implemented the Omega runner's resume-argument validation. See the [build evidence](docs/EVIDENCE.md#tirion-build-session-2026-12-23). |
 | Agents running on **Omega** (Future AGI framework) | **Yes for short runs** — official Omega SDK workflow + supervised Codex subagent verified; see [docs/OMEGA_INTEGRATION.md](docs/OMEGA_INTEGRATION.md) |
 | Real unattended run of **at least 6 hours** with timestamped logs | **Pending** — requires real wall-clock time; short Omega run verified, no ≥6-hour run claimed |
-| **SonarQube Cloud** project connected with quality gate passing on `main` | **Pending** — no SonarQube account, token, or project link is available here |
-| Demo video (≤ 3 minutes) | [Watch the 2:12 YouTube demo](https://youtu.be/j79R86X0wMg) of the fixture and Omega restart. Tirion build footage is pending. |
+| **SonarQube Cloud** quality gate on `main` | [Passed](https://sonarcloud.io/project/overview?id=Ramya16-20_night-shift) on commit `28b8b70` (2026-12-23) |
+| Demo video (≤ 3 minutes) | [Watch the 2:33 YouTube demo](https://youtu.be/40BZ08bzE6s), with Tirion's patch, fixture triage, and the Omega restart. |
 | Feedback form on Tirion and Omega | **Pending** — user-side submission step |
 
 See [docs/EVIDENCE.md](docs/EVIDENCE.md) for the timestamped verification and build records.
@@ -163,7 +163,6 @@ See [docs/EVIDENCE.md](docs/EVIDENCE.md) for the timestamped verification and bu
 - **Omega wrapper verified for short fixture runs.** The real crash/resume test covers the six-issue fixture; no genuine ≥6-hour Omega watch run exists yet.
 - **No real 6-hour overnight run yet.** Short fixture watch cycles and fake-clock unit tests pass; an overnight capture remains pending.
 - **No live LLM call tested.** The optional LLM classifier is verified offline with a scripted fake transport only; default `rules` mode is fully offline.
-- **No SonarQube scan run.** Scanner/server access and Rust analyzer support remain unverified.
 - **MSRV.** `Cargo.toml` declares Rust `1.88`; local verification used `1.100.1` and the remote CI `MSRV (1.88.0)` job passes.
 
 ## Project layout

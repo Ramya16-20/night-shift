@@ -29,7 +29,7 @@ Fixture demo works without credentials; restart avoids duplicate work; reports c
 - [x] **04. Verify results and generate a morning report; route uncertain cases to human review.** Complete (`src/verify.rs`, deterministic `report.md` / `report.json`, closed-issue skipping).
 - [x] **05. Checkpoints, restart/resume, and idempotent replay.** Verified a real `SIGKILL` and resume with Omega and the Codex morning-brief worker ([restart logs](runs/omega-demo/)). Tirion added the wrapper's resume-argument validation ([build evidence](docs/EVIDENCE.md#tirion-build-session-2026-12-23)).
 - [ ] **06. Tests, interrupted-run demo, and six-hour run log — PARTIAL.** Automated offline tests, interrupted-run/resume/replay demos, short 2-cycle watch smoke run, and Omega `SIGKILL` resume demo complete (`docs/DEMOS.md`, `runs/omega-demo/`). **Pending external:** genuine real 6-hour wall-clock overnight Omega run log.
-- [ ] **07. Quality checks, documentation, and demo evidence — PARTIAL.** Local Rust checks passed; the 2:12 Edge-TTS video covers triage and the Omega restart. **Pending:** a passing SonarQube Cloud gate on `main`, Tirion build footage, feedback, and hackathon submission.
+- [x] **07. Quality checks, documentation, and demo evidence.** Local Rust checks and the [SonarQube Cloud gate on `main`](https://sonarcloud.io/project/overview?id=Ramya16-20_night-shift) passed. The [2:33 demo](https://youtu.be/40BZ08bzE6s) covers the Tirion edit, fixture triage, and Omega restart.
 
 ### Post-baseline upgrades (`0.2.0`)
 
@@ -57,8 +57,7 @@ Fixture demo works without credentials; restart avoids duplicate work; reports c
 
 ### Remaining pending external items
 
-- SonarQube Cloud project and passing quality gate on `main`
 - Real 6-hour wall-clock watch run (never fabricated)
-- YouTube upload, Tirion/Omega feedback form, and WeMakeDevs submission
+- Tirion/Omega feedback form and WeMakeDevs submission
 - Live LLM API call for the optional Rust classifier
 - Locally uninstalled optional tools: Rust `1.88.0` toolchain, `cargo-deny`, `cargo-llvm-cov`, `cargo-audit` (MSRV, `cargo-deny`, and coverage verified in GitHub Actions; `cargo-audit` is covered by `cargo-deny` advisories)
