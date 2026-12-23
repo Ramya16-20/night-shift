@@ -1547,6 +1547,10 @@ pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
             args.cycle
                 .is_none_or(|cycle| history_event_cycle(event) == Some(cycle))
         })
+        .filter(|event| {
+            args.exclude_cycle
+                .is_none_or(|cycle| history_event_cycle(event) != Some(cycle))
+        })
         .take(limit)
         .map(|event| HistoryEvent {
             event: history_event_name(event),
