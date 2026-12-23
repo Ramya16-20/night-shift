@@ -256,7 +256,8 @@ normal output when the snapshot contains zero issues, and
 no classification evidence citations, and `stats --fail-if-duplicates` exits `3` after
 printing normal output when any issue has verified duplicate suggestions, and
 `stats --fail-if-review-reasons` exits `3` after printing normal output when any issue
-has stored review reasons (all stats gates may be combined), and
+has stored review reasons, `stats --fail-if-skipped` exits `3` after printing normal output
+when any issue was skipped (all stats gates may be combined), and
 `diff --fail-on-change` exits `3` after
 printing normal output when issues were added, removed, or changed. Add `--change added`
 (or `removed`/`changed`) to `diff` to limit per-issue rows to one kind; summary counts still
