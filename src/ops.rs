@@ -1500,6 +1500,12 @@ pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
                     .any(|filter| filter.as_str() == history_event_name(event))
         })
         .filter(|event| {
+            !args
+                .exclude_event
+                .iter()
+                .any(|filter| filter.as_str() == history_event_name(event))
+        })
+        .filter(|event| {
             search_query
                 .as_ref()
                 .is_none_or(|query| history_event_summary(event).to_lowercase().contains(query))
