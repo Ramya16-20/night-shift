@@ -21,7 +21,7 @@ respect to `state.json` and `log.jsonl`, and never contact GitHub:
   bytes with existing files without creating directories or writing, prints
   per-format `match`/`missing`/`drift` status, and supports `--json`.
 - `list` inspects stored decisions with filters (`--decision`, `--category`,
-  `--search`, `--label`, `--limit`, `--min-confidence`, `--with-evidence`,
+  `--search`, `--label`, `--limit`, `--min-confidence`, `--max-confidence`, `--with-evidence`,
   `--without-evidence`, `--with-reasons`, `--without-reasons`, `--with-duplicates`,
   `--min-duplicates`), ordering
   (`--sort number|confidence|duplicates`), and JSON/CSV output while always
