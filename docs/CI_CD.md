@@ -1,0 +1,124 @@
+# CI/CD and Release Automation
+
+This document describes the GitHub Actions workflows, dependency policy, release procedure, and local verification equivalents for `night-shift`.
+
+> **Execution status:** All workflows and `deny.toml` are committed locally and have **not** yet been executed on GitHub Actions from this environment. Locally, only the stable Windows checks (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo doc --no-deps` with `-D warnings`, and `cargo test`) have been run; `cargo-deny`, `cargo-llvm-cov`, and MSRV `1.88.0` have **not** been executed locally (those tools/toolchains are not installed in this environment).
+
+## Workflows overview
+
+| Workflow | File | Triggers | Permissions | Concurrency |
+| --- | --- | --- | --- | --- |
+| CI | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `push` (`main`), `pull_request`, `workflow_dispatch` | `contents: read` | Cancel in-progress per workflow + ref |
+| Release | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `push` tags `v*`, `workflow_dispatch` | Workflow `contents: read`; `publish` job `contents: write` | Never cancel in-progress per workflow + ref |
+
+Neither workflow uses `pull_request_target`. All third-party actions are pinned at maintained major versions (`actions/checkout@v4`, `actions/upload-artifact@v4`, `actions/download-artifact@v4`, `Swatinem/rust-cache@v2`, `EmbarkStudios/cargo-deny-action@v2`, `softprops/action-gh-release@v2`), with `dtolnay/rust-toolchain@stable` (`@master` with `toolchain: "1.88.0"` for MSRV) and `taiki-e/install-action@cargo-llvm-cov`.
+
+## CI jobs (`.github/workflows/ci.yml`)
+
+| Job | Runner | Purpose / Commands |
+| --- | --- | --- |
+| `check` | `ubuntu-latest` | Installs `stable` (`rustfmt`, `clippy`), caches Cargo artifacts, then runs `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked`. |
+| `test-matrix` | `ubuntu-latest`, `windows-latest`, `macos-latest` (`fail-fast: false`) | Runs `cargo test --locked` on stable Rust across all three desktop OSes. |
+| `msrv` | `ubuntu-latest` | Installs Rust `1.88.0` (no extra components) and runs `cargo check --all-targets --locked` and `cargo test --locked`. |
+| `coverage` | `ubuntu-latest` | Installs stable Rust with `llvm-tools-preview` and `cargo-llvm-cov`, runs `cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info`, and uploads `lcov.info` as artifact `coverage-lcov` (retained 14 days; no external coverage service token required). |
+| `deny` | `ubuntu-latest` | Installs stable Rust and runs `EmbarkStudios/cargo-deny-action@v2` (`command: check`) against [`deny.toml`](../deny.toml). |
+
+### MSRV `1.88.0` note
+
+`Cargo.toml` declares `rust-version = "1.88"`. Local inspection via `cargo metadata --format-version 1 --locked` shows:
+
+- All runtime dependencies declare `rust-version <= 1.88`.
+- Test-only dev-dependency `proptest 1.12.0` declares `rust-version = "1.88"`.
+
+Because the `1.88.0` toolchain is not installed locally, the `msrv` job has **not** been verified here. `Cargo.toml` declares `rust-version = "1.88"` so the runtime dependencies and dev-dependency `proptest 1.12.0` are both aligned with the MSRV job.
+
+## Dependency policy (`deny.toml`)
+
+[`deny.toml`](../deny.toml) enforces four `cargo-deny` checks (no separate `cargo-audit` config is kept because `[advisories]` covers RustSec advisories):
+
+- **`[advisories]`**: flags vulnerabilities via RustSec defaults, warns on `yanked` crates, and checks `unmaintained = "workspace"`.
+- **`[licenses]`**: uses `version = 2` with `confidence-threshold = 0.8` and an explicit permissive SPDX `allow` list derived from `cargo metadata --locked` (`MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Unicode-3.0`, `Zlib`, `MPL-2.0`, `CC0-1.0`, `BSL-1.0`, `CDLA-Permissive-2.0`, `0BSD`, `Unlicense`). No OpenSSL crate is present in `Cargo.lock`.
+- **`[bans]`**: sets `multiple-versions = "warn"` (currently `cpufeatures 0.2.17`/`0.3.2` and `windows-sys 0.52.0`/`0.101.0` appear in the locked graph), `wildcards = "deny"`, and `highlight = "all"`.
+- **`[sources]`**: sets `unknown-registry = "deny"`, `unknown-git = "deny"`, and restricts registries to `https://github.com/rust-lang/crates.io-index`.
+
+> **Not locally executed:** `cargo-deny` is not installed in this environment, so `cargo deny check` has not been run locally. Note that newer `cargo-deny` releases may emit deprecation notices for `[licenses] version = 2`; adjust only after running `cargo deny check` on CI or locally.
+
+## Release workflow (`.github/workflows/release.yml`)
+
+### Matrix targets and runners
+
+| Runner | Target | Archive | Binary inside archive |
+| --- | --- | --- | --- |
+| `ubuntu-latest` | `x86_64-unknown-linux-gnu` | `.tar.gz` | `night-shift` |
+| `windows-latest` | `x86_64-pc-windows-msvc` | `.zip` | `night-shift.exe` |
+| `macos-latest` | `aarch64-apple-darwin` | `.tar.gz` | `night-shift` |
+| `macos-15-intel` | `x86_64-apple-darwin` | `.tar.gz` | `night-shift` |
+
+> **Runner note:** GitHub Actions retired `macos-13` on December 4, 2025. The `x86_64-apple-darwin` build uses `macos-15-intel` instead.
+
+### Artifact naming and checksums
+
+Each build job runs `cargo build --release --locked --target <target>` with `fail-fast: false` and produces:
+
+- Archive: `night-shift-${VERSION}-${TARGET}.tar.gz` (Unix) or `night-shift-${VERSION}-${TARGET}.zip` (Windows), where `${VERSION}` is `github.ref_name` with any leading `v` stripped (and `/` replaced with `-` for safety on `workflow_dispatch`).
+- Archive contents: directory `night-shift-${VERSION}-${TARGET}/` containing the compiled binary (`night-shift` or `night-shift.exe`), `README.md`, `LICENSE`, and `CHANGELOG.md`.
+- Checksum: `SHA256SUMS-${TARGET}.txt` formatted as `<lowercase-sha256>  <archive-filename>` (two spaces, trailing LF) using `sha256sum` (Linux), `shasum -a 256` (macOS), or `Get-FileHash -Algorithm SHA256` (Windows).
+
+When triggered by a `v*` tag push, the `publish` job (which holds `permissions: contents: write`) downloads all build artifacts and publishes a non-draft, non-prerelease GitHub Release via `softprops/action-gh-release@v2` with `generate_release_notes: true`. Manual `workflow_dispatch` runs build and upload artifacts without creating a GitHub Release.
+
+### Release tagging procedure
+
+1. Confirm `Cargo.toml` version, `Cargo.lock`, and `CHANGELOG.md` reflect the release (`X.Y.Z`) and all checks pass on `main`.
+2. Verify CI is green on `main`.
+3. Create and push an annotated tag from the release commit:
+
+```sh
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+4. Monitor the `Release` workflow on GitHub Actions until all four target builds and the `Publish GitHub Release` job complete.
+5. Verify the attached archives and `SHA256SUMS-*.txt` files on the GitHub Release page (for example, `sha256sum -c SHA256SUMS-x86_64-unknown-linux-gnu.txt` on Linux).
+
+## Local equivalents
+
+Run the core CI checks locally before opening a PR:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
+cargo test --locked
+```
+
+On Windows PowerShell (if Cargo is not on `PATH`):
+
+```powershell
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+$env:RUSTDOCFLAGS = "-D warnings"
+cargo doc --no-deps --locked
+cargo test --locked
+```
+
+Optional checks if you install the corresponding tools locally:
+
+```sh
+# Dependency advisories, licenses, bans, and sources
+cargo deny check
+
+# Coverage report (requires llvm-tools-preview and cargo-llvm-cov)
+cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info
+
+# MSRV check (if rustup toolchain 1.88.0 is installed)
+cargo +1.88.0 check --all-targets --locked
+cargo +1.88.0 test --locked
+```
+
+## Maintenance notes
+
+- **Dependabot:** [`.github/dependabot.yml`](../.github/dependabot.yml) opens weekly PRs against `main` for both `cargo` and `github-actions` ecosystems.
+- **Action version bumps:** Keep action majors consistent across `ci.yml` and `release.yml` when reviewing Dependabot PRs (for example, upgrading `actions/checkout` across both workflows together).
+- **Keeping `deny.toml` current:** When adding or upgrading dependencies, review any license or duplicate-version changes reported by the `deny` job. Only add SPDX identifiers for verified permissive licenses or scoped exceptions with a written reason.
+- **Pending external items:** Remote GitHub Actions execution, MSRV `1.88.0` verification, SonarQube analysis, and a real 6-hour overnight watch run remain pending.

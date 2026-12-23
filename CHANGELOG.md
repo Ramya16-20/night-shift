@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deterministic config fingerprint appended to `state.json` `pipeline_version` for non-default triage settings so incompatible checkpoints fail cleanly with exit code `1`.
 - Configurable GitHub `api_base` (with origin-restricted `Authorization` header and `RedirectAuthHeaders::Never`) and `token_env` environment variable name.
 
+### CI/Release
+
+- Upgraded [`.github/workflows/ci.yml`](.github/workflows/ci.yml) with `permissions: contents: read`, cancel-in-progress concurrency, `workflow_dispatch`, and five jobs: `check` (`fmt`, `clippy --locked`, `rustdoc -D warnings`, `test --locked`), `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (Rust `1.88.0`), `coverage` (`cargo-llvm-cov` LCOV artifact upload), and `deny` (`EmbarkStudios/cargo-deny-action@v2`).
+- Added [`deny.toml`](deny.toml) configuring `[advisories]`, `[licenses]` (`version = 2`, permissive SPDX allow list checked against `cargo metadata --locked`), `[bans]` (`multiple-versions = "warn"`, `wildcards = "deny"`), and `[sources]` (`unknown-registry = "deny"`, `unknown-git = "deny"`).
+- Added [`.github/workflows/release.yml`](.github/workflows/release.yml) triggered on `v*` tags (and `workflow_dispatch` build-only dry runs) to build release binaries for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64` (`macos-15-intel`, replacing retired `macos-13`), package `.tar.gz`/`.zip` archives with `README.md`, `LICENSE`, and `CHANGELOG.md`, emit `SHA256SUMS-<target>.txt`, and publish GitHub Releases on tags via `softprops/action-gh-release@v2` (`permissions: contents: write` scoped to `publish`).
+- Added [`docs/CI_CD.md`](docs/CI_CD.md) and updated `CONTRIBUTING.md` and `README.md` with CI/release equivalents and honest execution status (remote Actions, MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` not yet executed; noted dev-dependency `proptest 1.12.0` declares `rust-version = "1.88"`).
+
 ### Documentation
 
 - Rewrote `README.md` as a polished project landing page with CI/license/Rust badges, Mermaid architecture diagram, complete CLI and config reference, output table, fixture report excerpt, reliability/safety summary, benchmark table, optional LLM overview, 144-test breakdown, limitations, and roadmap.
