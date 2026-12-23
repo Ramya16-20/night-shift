@@ -1914,6 +1914,45 @@ fn explain_text_sanitizes_control_characters_while_json_preserves_data() {
         parsed["verified"]["reasons"][0],
         Value::from("needs\treview\u{0}")
     );
+
+    // Evidence source URLs are also sanitized in text output while JSON keeps them raw.
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot
+        .issues
+        .get_mut(&101)
+        .unwrap()
+        .issue
+        .as_mut()
+        .unwrap()
+        .html_url = "https://example.test/101\u{1b}[0m".to_string();
+    store.save_snapshot(&snapshot).unwrap();
+    let evidence_text = run_cli(&["explain", "101", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(evidence_text.status.code(), Some(0));
+    let evidence_text = String::from_utf8(evidence_text.stdout).unwrap();
+    assert!(
+        !evidence_text
+            .chars()
+            .any(|ch| ch.is_control() && ch != '\n'),
+        "control character leaked in evidence output: {evidence_text:?}"
+    );
+    assert!(
+        evidence_text.contains("https://example.test/101 [0m"),
+        "{evidence_text:?}"
+    );
+    let evidence_json = run_cli(&[
+        "explain",
+        "101",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(evidence_json.status.code(), Some(0));
+    let evidence_parsed: Value = serde_json::from_slice(&evidence_json.stdout).unwrap();
+    assert_eq!(
+        evidence_parsed["issue"]["html_url"],
+        Value::from("https://example.test/101\u{1b}[0m")
+    );
 }
 
 #[test]
