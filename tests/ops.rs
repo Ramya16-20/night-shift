@@ -76,7 +76,14 @@ fn top_level_help_lists_all_operator_commands() {
     let output = run_cli(&["--help"]);
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    for cmd in ["triage", "init", "doctor", "explain", "completions"] {
+    for cmd in [
+        "triage",
+        "init",
+        "report",
+        "doctor",
+        "explain",
+        "completions",
+    ] {
         assert!(stdout.contains(cmd), "help missing '{cmd}':\n{stdout}");
     }
 }
@@ -143,6 +150,195 @@ fn init_creates_parent_directories_and_requires_force_to_overwrite() {
         fs::read_to_string(&cfg_path).unwrap(),
         fs::read_to_string(example_config_path()).unwrap()
     );
+}
+
+#[test]
+fn report_regenerates_byte_identical_outputs_without_touching_state() {
+    let temp = TempDir::new("report-deterministic");
+    let state_dir = temp.path.join("state");
+    let first_out = temp.path.join("out-first");
+    run_fixture_triage(&state_dir, &first_out);
+
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let second_out = temp.path.join("out-second");
+    let output = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        second_out.to_str().unwrap(),
+        "--format",
+        "markdown,json,csv,html",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("regenerated report from"), "{stdout}");
+    assert!(
+        stdout.contains("issues=6 suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1"),
+        "{stdout}"
+    );
+    for format in ["markdown", "json", "csv", "html"] {
+        assert!(
+            stdout.contains(&format!("report {format}:")),
+            "missing {format} line: {stdout}"
+        );
+    }
+
+    assert_eq!(
+        fs::read(second_out.join("report.md")).unwrap(),
+        fs::read(first_out.join("report.md")).unwrap()
+    );
+    assert_eq!(
+        fs::read(second_out.join("report.json")).unwrap(),
+        fs::read(first_out.join("report.json")).unwrap()
+    );
+    assert!(second_out.join("report.csv").is_file());
+    assert!(second_out.join("report.html").is_file());
+    assert_eq!(fs::read(state_dir.join(STATE_FILE)).unwrap(), state_before);
+    assert_eq!(fs::read(state_dir.join(LOG_FILE)).unwrap(), log_before);
+}
+
+#[test]
+fn report_respects_config_formats_and_rejects_bad_inputs() {
+    let temp = TempDir::new("report-formats");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let cfg_path = temp.path.join("html-only.toml");
+    fs::write(&cfg_path, "[report]\nformats = [\"html\"]\n").unwrap();
+    let html_out = temp.path.join("out-html");
+    let configured = run_cli(&[
+        "report",
+        "--config",
+        cfg_path.to_str().unwrap(),
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        html_out.to_str().unwrap(),
+    ]);
+    assert_eq!(configured.status.code(), Some(0));
+    let configured_stdout = String::from_utf8(configured.stdout).unwrap();
+    assert!(
+        configured_stdout.contains("report html:"),
+        "{configured_stdout}"
+    );
+    assert!(!configured_stdout.contains("report markdown:"));
+    assert!(html_out.join("report.html").is_file());
+    assert!(!html_out.join("report.md").exists());
+
+    let csv_out = temp.path.join("out-csv");
+    let overridden = run_cli(&[
+        "report",
+        "--config",
+        cfg_path.to_str().unwrap(),
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        csv_out.to_str().unwrap(),
+        "--format",
+        "csv",
+    ]);
+    assert_eq!(overridden.status.code(), Some(0));
+    let overridden_stdout = String::from_utf8(overridden.stdout).unwrap();
+    assert!(
+        overridden_stdout.contains("report csv:"),
+        "{overridden_stdout}"
+    );
+    assert!(!overridden_stdout.contains("report html:"));
+    assert!(csv_out.join("report.csv").is_file());
+    assert!(!csv_out.join("report.html").exists());
+
+    let invalid_out = temp.path.join("out-invalid");
+    let invalid = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        invalid_out.to_str().unwrap(),
+        "--format",
+        "pdf",
+    ]);
+    assert_eq!(invalid.status.code(), Some(1));
+    let invalid_stderr = String::from_utf8(invalid.stderr).unwrap();
+    assert!(
+        invalid_stderr.contains("allowed values"),
+        "{invalid_stderr}"
+    );
+    assert!(!invalid_out.exists());
+
+    let missing = run_cli(&[
+        "report",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+        "--out",
+        temp.path.join("out-missing").to_str().unwrap(),
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    let missing_stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(
+        missing_stderr.contains("no state found at"),
+        "{missing_stderr}"
+    );
+    assert!(
+        missing_stderr.contains("run triage first"),
+        "{missing_stderr}"
+    );
+
+    let bad_state_dir = temp.path.join("bad-state");
+    let mut bad_snapshot = StateSnapshot::new("fixture:test.json");
+    bad_snapshot.schema_version = 42;
+    StateStore::new(&bad_state_dir)
+        .save_snapshot(&bad_snapshot)
+        .unwrap();
+    let bad_schema = run_cli(&[
+        "report",
+        "--state-dir",
+        bad_state_dir.to_str().unwrap(),
+        "--out",
+        temp.path.join("out-bad-schema").to_str().unwrap(),
+    ]);
+    assert_eq!(bad_schema.status.code(), Some(1));
+    let bad_schema_stderr = String::from_utf8(bad_schema.stderr).unwrap();
+    assert!(
+        bad_schema_stderr.contains("schema_version"),
+        "{bad_schema_stderr}"
+    );
+}
+
+#[test]
+fn report_rejects_state_without_stored_issue_payload() {
+    let temp = TempDir::new("report-legacy-state");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.get_mut(&101).unwrap().issue = None;
+    store.save_snapshot(&snapshot).unwrap();
+
+    let regenerated_out = temp.path.join("out-regenerated");
+    let output = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        regenerated_out.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("missing stored issue payload"), "{stderr}");
+    assert!(stderr.contains("101"), "{stderr}");
+    assert!(stderr.contains("re-run triage"), "{stderr}");
+    assert!(!regenerated_out.exists());
 }
 
 #[test]

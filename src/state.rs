@@ -58,6 +58,38 @@ pub fn github_source_fingerprint_with_base(repo: &str, api_base: &str) -> String
     }
 }
 
+/// Convert a stored source fingerprint into the human-readable source label
+/// used in morning reports and operator listings.
+///
+/// Fixture fingerprints contain canonicalized paths; Windows verbatim prefixes
+/// (`\\?\` and `\\?\UNC\`) are removed so regenerated reports match original
+/// `fixture <path>` labels. GitHub Enterprise fingerprints include the custom
+/// API base before the repository; only `github <owner/name>` is displayed.
+pub fn display_source_label(fingerprint: &str) -> String {
+    if let Some(path) = fingerprint.strip_prefix("fixture:") {
+        return format!("fixture {}", strip_verbatim_prefix(path));
+    }
+    if let Some(rest) = fingerprint.strip_prefix("github:") {
+        let repo = if rest.starts_with("https://") || rest.starts_with("http://") {
+            rest.rsplit_once(':').map(|(_, repo)| repo).unwrap_or(rest)
+        } else {
+            rest
+        };
+        return format!("github {repo}");
+    }
+    fingerprint.to_string()
+}
+
+fn strip_verbatim_prefix(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        path.to_string()
+    }
+}
+
 /// Compute the deterministic SHA-256 hex hash of an issue's canonical content.
 ///
 /// Covers `number`, `title`, `body`, `state`, `author`, `labels`, `created_at`,
@@ -841,5 +873,30 @@ mod tests {
         }"#;
         let parsed: StateSnapshot = serde_json::from_str(raw).expect("deserializes legacy state");
         assert!(parsed.issues[&1].issue.is_none());
+    }
+
+    #[test]
+    fn display_source_label_unwraps_fixture_and_github_fingerprints() {
+        assert_eq!(
+            display_source_label("fixture:fixtures/issues.json"),
+            "fixture fixtures/issues.json"
+        );
+        assert_eq!(
+            display_source_label(r"fixture:\\?\C:\work\issues.json"),
+            r"fixture C:\work\issues.json"
+        );
+        assert_eq!(
+            display_source_label(r"fixture:\\?\UNC\server\share\issues.json"),
+            r"fixture \\server\share\issues.json"
+        );
+        assert_eq!(
+            display_source_label("github:acme/widget"),
+            "github acme/widget"
+        );
+        assert_eq!(
+            display_source_label("github:https://github.example.com/api/v3:acme/widget"),
+            "github acme/widget"
+        );
+        assert_eq!(display_source_label("custom-source"), "custom-source");
     }
 }

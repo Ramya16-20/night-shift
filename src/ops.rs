@@ -1,4 +1,4 @@
-//! Operator commands: `init`, `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `report`, `doctor`, `explain`, and `completions`.
 
 use std::fmt::{self, Write as _};
 use std::fs::{self, OpenOptions};
@@ -10,16 +10,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::CommandFactory;
 use serde::{Deserialize, Serialize};
 
-use crate::cli::{Cli, CompletionsArgs, DoctorArgs, ExplainArgs, InitArgs};
+use crate::cli::{Cli, CompletionsArgs, DoctorArgs, ExplainArgs, InitArgs, ReportArgs};
 use crate::config::Config;
-use crate::error::StateError;
+use crate::error::{ReportError, StateError};
 use crate::intake::github::{fetch_rate_limit, parse_repo, HttpTransport, UreqTransport};
 use crate::model::{Classification, DuplicateSuggestion, Evidence, Issue};
-use crate::state::{
-    fixture_source_fingerprint, github_source_fingerprint_with_base, IssueRecord, StateSnapshot,
-    StateStore, VerifiedOutcome, STATE_SCHEMA_VERSION,
+use crate::report::{
+    parse_report_formats, write_reports_with_formats, MorningReport, WrittenReports,
 };
-use crate::verify::Status;
+use crate::state::{
+    display_source_label, fixture_source_fingerprint, github_source_fingerprint_with_base,
+    IssueRecord, StateSnapshot, StateStore, VerifiedOutcome, STATE_SCHEMA_VERSION,
+};
+use crate::verify::{Status, VerifiedIssue};
 use crate::BIN_NAME;
 
 static PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -166,6 +169,89 @@ impl DoctorReport {
         json.push('\n');
         Ok(json)
     }
+}
+
+/// Result of offline report regeneration from saved checkpoint state.
+#[derive(Debug, Clone)]
+pub struct ReportRun {
+    /// Path to the `state.json` snapshot that was read.
+    pub state_path: std::path::PathBuf,
+    /// Reconstructed deterministic morning report.
+    pub report: MorningReport,
+    /// Paths of report files written to the output directory.
+    pub written: WrittenReports,
+}
+
+/// Execute `night-shift report` to regenerate morning reports from saved state.
+///
+/// This command is strictly offline: it reads `<state_dir>/state.json`, never
+/// modifies state or logs, and writes only the selected report files to `--out`.
+pub fn run_report(args: &ReportArgs) -> Result<ReportRun, String> {
+    let app_config = Config::load(args.config.as_deref()).map_err(|err| err.to_string())?;
+    let formats = if let Some(cli_formats) = &args.format {
+        parse_report_formats(cli_formats)
+            .map_err(|message| ReportError::InvalidFormat { message }.to_string())?
+    } else {
+        app_config
+            .report
+            .resolved_formats()
+            .map_err(|message| ReportError::InvalidFormat { message }.to_string())?
+    };
+
+    let store = StateStore::new(&args.state_dir);
+    let state_path = store.state_path();
+    let snapshot = store
+        .load_raw_if_exists()
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "no state found at {}; run triage first",
+                state_path.display()
+            )
+        })?;
+
+    if snapshot.schema_version != STATE_SCHEMA_VERSION {
+        return Err(StateError::IncompatibleSchemaVersion {
+            path: state_path,
+            found: snapshot.schema_version,
+            expected: STATE_SCHEMA_VERSION,
+        }
+        .to_string());
+    }
+    let state_path = store.state_path();
+
+    let mut verified: Vec<VerifiedIssue> = Vec::with_capacity(snapshot.issues.len());
+    let mut missing_payload = Vec::new();
+    for (&number, record) in &snapshot.issues {
+        match record.issue.as_ref() {
+            Some(issue) => verified.push(
+                record
+                    .verified
+                    .into_verified_issue(issue, &record.classification),
+            ),
+            None => missing_payload.push(number),
+        }
+    }
+    if !missing_payload.is_empty() {
+        let numbers = missing_payload
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "state snapshot '{}' is missing stored issue payload(s) for: {numbers}; re-run triage to refresh state.json",
+            state_path.display()
+        ));
+    }
+
+    let report = MorningReport::from_verified(display_source_label(&snapshot.source), &verified);
+    let written =
+        write_reports_with_formats(&args.out, &report, &formats).map_err(|err| err.to_string())?;
+    Ok(ReportRun {
+        state_path,
+        report,
+        written,
+    })
 }
 
 /// Execute `night-shift doctor`, remaining offline unless `args.online` is set.
