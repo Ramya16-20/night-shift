@@ -34,6 +34,9 @@ static PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Number of hex characters displayed for short content and basis hashes in `explain`.
 const SHORT_HASH_LEN: usize = 12;
 
+/// Exit code used when an explicit policy gate detects issues (`--fail-if-needs-review`, `--fail-on-change`).
+pub const GATE_EXIT_CODE: u8 = 3;
+
 /// Starter configuration template copied from `night-shift.example.toml` at build time.
 pub const CONFIG_TEMPLATE: &str = include_str!("../night-shift.example.toml");
 
@@ -460,8 +463,17 @@ pub struct StatsOutput {
     pub categories: Vec<CategoryCount>,
 }
 
+/// Result of `night-shift stats`, including whether a requested CI gate failed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatsRun {
+    /// Rendered text or JSON output to print to stdout before exiting.
+    pub output: String,
+    /// Whether `--fail-if-needs-review` detected issues needing review.
+    pub gate_failed: bool,
+}
+
 /// Execute `night-shift stats` to summarize stored triage decisions without refetching.
-pub fn run_stats(args: &StatsArgs) -> Result<String, String> {
+pub fn run_stats(args: &StatsArgs) -> Result<StatsRun, String> {
     let store = StateStore::new(&args.state_dir);
     let state_path = store.state_path();
     let snapshot = store
@@ -546,14 +558,19 @@ pub fn run_stats(args: &StatsArgs) -> Result<String, String> {
         }
     }
 
-    if args.json {
+    let gate_failed = args.fail_if_needs_review && output.needs_review > 0;
+    let rendered = if args.json {
         let mut json = serde_json::to_string_pretty(&output)
             .map_err(|err| format!("failed to serialize stats JSON: {err}"))?;
         json.push('\n');
-        Ok(json)
+        json
     } else {
-        Ok(render_stats_text(&output))
-    }
+        render_stats_text(&output)
+    };
+    Ok(StatsRun {
+        output: rendered,
+        gate_failed,
+    })
 }
 
 fn render_stats_text(output: &StatsOutput) -> String {
@@ -651,8 +668,17 @@ pub struct DiffOutput {
     pub changes: Vec<IssueDiff>,
 }
 
+/// Result of `night-shift diff`, including whether a requested CI gate failed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiffRun {
+    /// Rendered text or JSON output to print to stdout before exiting.
+    pub output: String,
+    /// Whether `--fail-on-change` detected added, removed, or changed issues.
+    pub gate_failed: bool,
+}
+
 /// Execute `night-shift diff` to compare two saved state snapshots offline.
-pub fn run_diff(args: &DiffArgs) -> Result<String, String> {
+pub fn run_diff(args: &DiffArgs) -> Result<DiffRun, String> {
     let from_snapshot = load_state_for_diff("from", &args.from)?;
     let to_snapshot = load_state_for_diff("to", &args.to)?;
 
@@ -766,14 +792,20 @@ pub fn run_diff(args: &DiffArgs) -> Result<String, String> {
         }
     }
 
-    if args.json {
+    let gate_failed =
+        args.fail_on_change && (output.added > 0 || output.removed > 0 || output.changed > 0);
+    let rendered = if args.json {
         let mut json = serde_json::to_string_pretty(&output)
             .map_err(|err| format!("failed to serialize diff JSON: {err}"))?;
         json.push('\n');
-        Ok(json)
+        json
     } else {
-        Ok(render_diff_text(&output))
-    }
+        render_diff_text(&output)
+    };
+    Ok(DiffRun {
+        output: rendered,
+        gate_failed,
+    })
 }
 
 fn load_state_for_diff(label: &str, dir: &Path) -> Result<StateSnapshot, String> {
