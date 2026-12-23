@@ -1619,6 +1619,117 @@ fn list_supports_confidence_and_duplicate_filters() {
 }
 
 #[test]
+fn list_filters_by_minimum_duplicate_count() {
+    let temp = TempDir::new("list-min-duplicates");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    let existing = snapshot.issues.get(&102).unwrap().verified.duplicates[0].clone();
+    let mut first = existing.clone();
+    first.issue_number = 103;
+    first.candidate_number = 101;
+    first.similarity = 0.5;
+    let mut second = existing;
+    second.issue_number = 103;
+    second.candidate_number = 102;
+    second.similarity = 0.4;
+    snapshot.issues.get_mut(&103).unwrap().verified.duplicates = vec![first, second];
+    store.save_snapshot(&snapshot).unwrap();
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    let two = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-duplicates",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(two.status.code(), Some(0));
+    let two_json: Value = serde_json::from_slice(&two.stdout).unwrap();
+    assert_eq!(two_json["shown"], Value::from(1));
+    assert_eq!(two_json["issues"][0]["number"], Value::from(103));
+    assert_eq!(two_json["issues"][0]["duplicate_count"], Value::from(2));
+    assert_eq!(two_json["total_issues"], Value::from(6));
+    assert_eq!(two_json["suggested"], Value::from(4));
+
+    let one = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-duplicates",
+        "1",
+    ]);
+    assert_eq!(one.status.code(), Some(0));
+    let one_text = String::from_utf8(one.stdout).unwrap();
+    assert!(
+        one_text.contains("issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)"),
+        "{one_text}"
+    );
+    assert!(one_text.contains("#102   suggested    bug"), "{one_text}");
+    assert!(
+        one_text.contains("#103   suggested    enhancement"),
+        "{one_text}"
+    );
+    assert!(!one_text.contains("#101"), "{one_text}");
+
+    // Combining --with-duplicates with --min-duplicates keeps the stricter threshold.
+    let combined = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-duplicates",
+        "--min-duplicates",
+        "2",
+        "--sort",
+        "duplicates",
+        "--limit",
+        "1",
+        "--csv",
+    ]);
+    assert_eq!(combined.status.code(), Some(0));
+    let combined_csv = String::from_utf8(combined.stdout).unwrap();
+    let lines: Vec<&str> = combined_csv.lines().collect();
+    assert_eq!(lines.len(), 2, "{combined_csv}");
+    assert!(lines[1].starts_with("103,"), "{combined_csv}");
+    assert!(combined_csv.contains("0.84,2,"), "{combined_csv}");
+
+    let none = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-duplicates",
+        "3",
+        "--json",
+    ]);
+    assert_eq!(none.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert_eq!(none_json["shown"], Value::from(0));
+    assert_eq!(none_json["issues"], serde_json::json!([]));
+    assert_eq!(none_json["total_issues"], Value::from(6));
+
+    for bad in ["0", "-1", "abc"] {
+        let invalid = run_cli(&[
+            "list",
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--min-duplicates",
+            bad,
+        ]);
+        assert_eq!(invalid.status.code(), Some(2), "input {bad} should fail");
+    }
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_sanitizes_control_characters_and_handles_missing_issue_payloads() {
     let temp = TempDir::new("list-legacy");
     let state_dir = temp.path.join("state");

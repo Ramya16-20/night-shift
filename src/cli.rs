@@ -157,6 +157,10 @@ pub struct ListArgs {
     #[arg(long)]
     pub with_duplicates: bool,
 
+    /// Only list issues with at least this many verified duplicate suggestions (>= 1).
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub min_duplicates: Option<usize>,
+
     /// Sort filtered rows before applying `--limit` (default preserves ascending issue number).
     #[arg(long, value_enum, value_name = "ORDER", default_value_t = ListSort::Number)]
     pub sort: ListSort,
@@ -756,6 +760,8 @@ mod tests {
             "--min-confidence",
             "0.75",
             "--with-duplicates",
+            "--min-duplicates",
+            "2",
             "--sort",
             "confidence",
             "--csv",
@@ -772,6 +778,7 @@ mod tests {
         assert_eq!(args.limit, Some(5));
         assert_eq!(args.min_confidence, Some(0.75));
         assert!(args.with_duplicates);
+        assert_eq!(args.min_duplicates, Some(2));
         assert_eq!(args.sort, ListSort::Confidence);
         assert!(args.csv);
         assert!(!args.json);
@@ -784,6 +791,8 @@ mod tests {
         assert_eq!(default_args.search, None);
         assert_eq!(default_args.label, None);
         assert_eq!(default_args.limit, None);
+        assert_eq!(default_args.min_duplicates, None);
+        assert!(!default_args.with_duplicates);
         assert!(!default_args.json);
         assert!(!default_args.csv);
 
@@ -796,6 +805,7 @@ mod tests {
 
         for bad in [
             ["night-shift", "list", "--limit", "0"],
+            ["night-shift", "list", "--min-duplicates", "0"],
             ["night-shift", "list", "--min-confidence", "1.5"],
             ["night-shift", "list", "--sort", "oldest"],
             ["night-shift", "list", "--category", "security"],
