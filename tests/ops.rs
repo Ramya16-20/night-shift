@@ -1832,6 +1832,121 @@ fn list_filters_by_evidence_presence() {
 }
 
 #[test]
+fn list_filters_by_duplicate_upper_bound() {
+    let temp = TempDir::new("list-max-duplicates");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    // Fixture duplicate counts are 0 for five issues and 1 for #102.
+    let all = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--max-duplicates",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(
+        all.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&all.stderr)
+    );
+    let all_json: Value = serde_json::from_slice(&all.stdout).unwrap();
+    assert_eq!(all_json["shown"], Value::from(6));
+    assert_eq!(all_json["total_issues"], Value::from(6));
+    assert_eq!(all_json["suggested"], Value::from(4));
+    assert_eq!(all_json["needs_review"], Value::from(1));
+    assert_eq!(all_json["skipped"], Value::from(1));
+
+    // Combining min and max forms a closed duplicate-count range.
+    let exact_one = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-duplicates",
+        "1",
+        "--max-duplicates",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(exact_one.status.code(), Some(0));
+    let exact_one_json: Value = serde_json::from_slice(&exact_one.stdout).unwrap();
+    assert_eq!(exact_one_json["shown"], Value::from(1));
+    assert_eq!(exact_one_json["issues"][0]["number"], Value::from(102));
+
+    let with_duplicates = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-duplicates",
+        "--max-duplicates",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(with_duplicates.status.code(), Some(0));
+    let with_duplicates_json: Value = serde_json::from_slice(&with_duplicates.stdout).unwrap();
+    assert_eq!(with_duplicates_json["shown"], Value::from(1));
+    assert_eq!(
+        with_duplicates_json["issues"][0]["number"],
+        Value::from(102)
+    );
+
+    // Inverted bounds yield an empty list without failing.
+    let inverted = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-duplicates",
+        "2",
+        "--max-duplicates",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(inverted.status.code(), Some(0));
+    let inverted_json: Value = serde_json::from_slice(&inverted.stdout).unwrap();
+    assert_eq!(inverted_json["shown"], Value::from(0));
+    assert_eq!(inverted_json["issues"], serde_json::json!([]));
+
+    // Combines with search and --without-duplicates while keeping full counts.
+    let searched = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--max-duplicates",
+        "1",
+        "--without-duplicates",
+        "--search",
+        "Crash",
+        "--json",
+    ]);
+    assert_eq!(searched.status.code(), Some(0));
+    let searched_json: Value = serde_json::from_slice(&searched.stdout).unwrap();
+    assert_eq!(searched_json["shown"], Value::from(1));
+    assert_eq!(searched_json["issues"][0]["number"], Value::from(101));
+
+    for bad in ["0", "-1", "abc"] {
+        let invalid = run_cli(&[
+            "list",
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--max-duplicates",
+            bad,
+        ]);
+        assert_eq!(invalid.status.code(), Some(2), "input {bad} should fail");
+        assert!(invalid.stdout.is_empty());
+    }
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_sorts_by_decision_priority() {
     let temp = TempDir::new("list-sort-decision");
     let state_dir = temp.path.join("state");

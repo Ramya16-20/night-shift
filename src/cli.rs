@@ -185,6 +185,10 @@ pub struct ListArgs {
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub min_duplicates: Option<usize>,
 
+    /// Only list issues with at most this many verified duplicate suggestions (>= 1).
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub max_duplicates: Option<usize>,
+
     /// Sort filtered rows before applying `--limit` (default preserves ascending issue number).
     #[arg(long, value_enum, value_name = "ORDER", default_value_t = ListSort::Number)]
     pub sort: ListSort,
@@ -834,6 +838,8 @@ mod tests {
             "--with-duplicates",
             "--min-duplicates",
             "2",
+            "--max-duplicates",
+            "3",
             "--sort",
             "confidence",
             "--csv",
@@ -856,6 +862,7 @@ mod tests {
         assert!(!args.without_reasons);
         assert!(args.with_duplicates);
         assert_eq!(args.min_duplicates, Some(2));
+        assert_eq!(args.max_duplicates, Some(3));
         assert_eq!(args.sort, ListSort::Confidence);
 
         let by_decision = Cli::try_parse_from(["night-shift", "list", "--sort", "decision"])
@@ -903,6 +910,7 @@ mod tests {
         assert_eq!(default_args.min_confidence, None);
         assert_eq!(default_args.max_confidence, None);
         assert_eq!(default_args.min_duplicates, None);
+        assert_eq!(default_args.max_duplicates, None);
         assert!(!default_args.with_evidence);
         assert!(!default_args.without_evidence);
         assert!(!default_args.with_reasons);
@@ -977,6 +985,7 @@ mod tests {
         for bad in [
             ["night-shift", "list", "--limit", "0"],
             ["night-shift", "list", "--min-duplicates", "0"],
+            ["night-shift", "list", "--max-duplicates", "0"],
             ["night-shift", "list", "--min-confidence", "1.5"],
             ["night-shift", "list", "--max-confidence", "-0.1"],
             ["night-shift", "list", "--sort", "oldest"],

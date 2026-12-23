@@ -521,6 +521,11 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         if record.verified.duplicates.len() < min_duplicates {
             continue;
         }
+        if let Some(max_duplicates) = args.max_duplicates {
+            if record.verified.duplicates.len() > max_duplicates {
+                continue;
+            }
+        }
         if args.without_duplicates && !record.verified.duplicates.is_empty() {
             continue;
         }
