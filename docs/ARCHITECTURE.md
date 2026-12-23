@@ -214,7 +214,7 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `213` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `214` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
@@ -226,7 +226,7 @@ The offline test suite runs `213` tests with zero network access (mocked `HttpTr
 | `tests/fixtures.rs` | 4 | `fixtures/issues.json` schema and expected case mix |
 | `tests/intake.rs` | 11 | Fixture filtering, mocked GitHub pagination, PR filter, `304`, rate limits, origin-restricted auth |
 | `tests/llm.rs` | 3 | Mocked LLM classification, `hybrid` vs `llm` fallback, cache hit/invalidation, redaction |
-| `tests/ops.rs` | 40 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting/`--search`/`--label`, `stats` aggregates/gates, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event`/`--since`/`--until`/`--search` filtering/`--fail-on-event` gate, `doctor` (offline & mocked `--online`, `--fail-on-warn` gate), `explain` text/JSON/sanitization, `completions` |
+| `tests/ops.rs` | 41 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting/`--search`/`--label`/`--min-duplicates`, `stats` aggregates/gates, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event`/`--since`/`--until`/`--search` filtering/`--fail-on-event` gate, `doctor` (offline & mocked `--online`, `--fail-on-warn` gate), `explain` text/JSON/sanitization, `completions` |
 | `tests/perf.rs` | 6 | `DuplicateIndex` vs brute-force exactness, incremental sanity, `--jobs 2` byte equality |
 | `tests/properties.rs` | 11 | `proptest` invariants for normalization, weighted-Jaccard similarity/`DuplicateIndex`, hashing, state round-trips, CSV/HTML safety |
 | `tests/snapshots.rs` | 5 | `insta` snapshots for fixture Markdown, JSON, CSV, HTML reports and classification/duplicate summaries |

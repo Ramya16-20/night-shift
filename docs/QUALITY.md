@@ -6,7 +6,7 @@ This document records the quality checks actually executed locally for
 environment, and known project limitations. The `v0.2.0` release itself was
 validated with `168` tests; the current tree adds the `init`, `report`, `list`,
 `stats`, `diff`, `config`, `verify-state`, and `history` commands plus
-integration and unit tests for **213** tests total. See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs
+integration and unit tests for **214** tests total. See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs
 and per-target test counts, and [`CI_CD.md`](CI_CD.md) for the GitHub Actions
 workflows and dependency policy.
 
@@ -40,7 +40,7 @@ outputs). The same gates also pass via `scripts/check.ps1` (Windows) and
 | Formatting | `cargo fmt --check` | Pass (exit `0`) |
 | Lints | `cargo clippy --all-targets -- -D warnings` | Pass (exit `0`) |
 | Documentation | `$env:RUSTDOCFLAGS = "-D warnings"; cargo doc --no-deps` | Pass (exit `0`) |
-| Tests | `cargo test` | Pass (exit `0`; **213 passed, 0 failed, 0 ignored**) |
+| Tests | `cargo test` | Pass (exit `0`; **214 passed, 0 failed, 0 ignored**) |
 | Version CLI | `cargo run --quiet -- --version` | Pass (`night-shift 0.2.0`) |
 | Local gate script (Windows) | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | Pass (exit `0`; all four gates) |
 | Local gate script (Git Bash) | `bash scripts/check.sh` / `bash -n scripts/check.sh` | Pass (exit `0`; syntax check and full gates) |
@@ -72,7 +72,7 @@ outputs). The same gates also pass via `scripts/check.ps1` (Windows) and
 - `night-shift history` (offline `log.jsonl` summary with event counts by type,
   newest-first recent events, sanitized summaries, and line-specific parse
   errors).
-- Integration tests in `tests/ops.rs` grew from 8 to 40; lib unit tests grew
+- Integration tests in `tests/ops.rs` grew from 8 to 41; lib unit tests grew
   from 74 to 87; `docs/OPERATIONS.md` and `scripts/check.{sh,ps1}` were added.
 
 ### Test suite hardening (`0.2.0`)
