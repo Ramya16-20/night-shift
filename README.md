@@ -29,7 +29,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 | Report formats | Deterministic `report.md` and `report.json` by default, plus optional `report.csv` (formula-injection protected) and self-contained `report.html` dashboard. |
 | Checkpoints & resume | Atomic `state.json` (temp + `sync_all` + rename), append-only `log.jsonl`, `content_hash`/`basis_hash` invalidation, and config-fingerprinted `pipeline_version`. |
 | Watch / overnight mode | Repeated polling (`--watch`, `--interval`, `--duration`, `--cycles`) with cursor/ETag reuse and bounded rate-limit retry/backoff. |
-| Operator commands | `init` (starter config), `report` (offline report regeneration), `list` (stored decisions), `stats` (stored decision/category aggregates), `diff` (compare two state snapshots), `config` (print effective configuration), `doctor` (offline checks + optional `--online`), `explain <NUMBER>`, and `completions <SHELL>`. |
+| Operator commands | `init` (starter config), `report` (offline report regeneration), `list` (stored decisions), `stats` (stored decision/category aggregates), `diff` (compare two state snapshots), `config` (print effective configuration), `verify-state` (checkpoint integrity check), `doctor` (offline checks + optional `--online`), `explain <NUMBER>`, and `completions <SHELL>`. |
 | Validated config | Optional `night-shift.toml` / `--config <PATH>` with `deny_unknown_fields` and precedence `CLI > config > defaults`. |
 | Hardening | `#![forbid(unsafe_code)]`, strict origin-restricted auth headers, `RedirectAuthHeaders::Never`, no secrets in logs or reports. |
 
@@ -121,6 +121,7 @@ cargo run -- list --state-dir .night-shift
 cargo run -- stats --state-dir .night-shift
 cargo run -- diff --from .night-shift-old --to .night-shift
 cargo run -- config --json
+cargo run -- verify-state --state-dir .night-shift
 cargo run -- explain 101 --state-dir .night-shift
 cargo run -- completions powershell
 ```
@@ -214,6 +215,15 @@ Loads and validates the effective configuration (defaults merged with `night-shi
 | --- | --- | --- |
 | `--config <PATH>` | auto-load `night-shift.toml` | TOML config file to load and validate. |
 | `--json` | off | Print the effective configuration as pretty-printed JSON instead of TOML. |
+
+### `night-shift verify-state [OPTIONS]`
+
+Offline integrity check of `<state-dir>/state.json`: validates schema version, checks each record number matches its map key and stored issue number, recomputes `content_hash` from stored issue payloads where present, and recomputes the ordered `basis_hash` chain over earlier records' `content_hash` values. Legacy records without stored payloads are counted under `without_payload` and skip the payload hash check without failing. Prints a report and exits `0` when valid; exits `1` after printing the report when any integrity error exists. Never modifies state or logs.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
+| `--json` | off | Emit the verification report (validity, counts, and errors) as pretty-printed JSON. |
 
 ### `night-shift doctor [OPTIONS]`
 
