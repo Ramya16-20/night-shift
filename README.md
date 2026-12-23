@@ -198,6 +198,12 @@ examples/benchmark.rs Synthetic DuplicateIndex benchmark
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Please do not open public issues for security reports; follow [SECURITY.md](SECURITY.md). Never commit tokens or place secrets in `night-shift.toml`.
 
+## AI tools used
+
+OpenCode assisted with implementation, verification, and documentation. OpenAI
+Codex CLI generated the optional Omega-supervised handover, and Microsoft Edge
+neural text-to-speech narrated the demo.
+
 ## License
 
 This project is licensed under the **MIT License**. See [LICENSE](LICENSE) for the full text.
