@@ -260,9 +260,62 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub limit: Option<usize>,
 
+    /// Only include these event types in the recent list (comma-separated or repeated).
+    #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
+    pub event: Vec<HistoryEventFilter>,
+
     /// Print the summary and events as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,
+}
+
+/// Event type filter for `night-shift history --event`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum HistoryEventFilter {
+    /// Run started event.
+    #[value(name = "run_started")]
+    RunStarted,
+    /// Run resumed from existing checkpoint state.
+    #[value(name = "run_resumed")]
+    RunResumed,
+    /// One issue finished classification/verification.
+    #[value(name = "issue_processed")]
+    IssueProcessed,
+    /// One checkpoint saved to state.
+    #[value(name = "checkpoint_saved")]
+    CheckpointSaved,
+    /// Run interrupted (for example `--fail-after`).
+    #[value(name = "run_interrupted")]
+    RunInterrupted,
+    /// Run completed.
+    #[value(name = "run_completed")]
+    RunCompleted,
+    /// Watch cycle started.
+    #[value(name = "cycle_started")]
+    CycleStarted,
+    /// Watch cycle completed.
+    #[value(name = "cycle_completed")]
+    CycleCompleted,
+    /// GitHub rate-limit wait observed.
+    #[value(name = "rate_limited")]
+    RateLimited,
+}
+
+impl HistoryEventFilter {
+    /// Stable snake_case event name matching `log.jsonl`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RunStarted => "run_started",
+            Self::RunResumed => "run_resumed",
+            Self::IssueProcessed => "issue_processed",
+            Self::CheckpointSaved => "checkpoint_saved",
+            Self::RunInterrupted => "run_interrupted",
+            Self::RunCompleted => "run_completed",
+            Self::CycleStarted => "cycle_started",
+            Self::CycleCompleted => "cycle_completed",
+            Self::RateLimited => "rate_limited",
+        }
+    }
 }
 
 /// Options for the `doctor` subcommand.
