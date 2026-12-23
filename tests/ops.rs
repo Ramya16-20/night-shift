@@ -1832,6 +1832,89 @@ fn list_filters_by_evidence_presence() {
 }
 
 #[test]
+fn list_sorts_by_decision_priority() {
+    let temp = TempDir::new("list-sort-decision");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    let all = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "decision",
+        "--json",
+    ]);
+    assert_eq!(
+        all.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&all.stderr)
+    );
+    let all_json: Value = serde_json::from_slice(&all.stdout).unwrap();
+    assert_eq!(all_json["total_issues"], Value::from(6));
+    assert_eq!(all_json["suggested"], Value::from(4));
+    assert_eq!(all_json["needs_review"], Value::from(1));
+    assert_eq!(all_json["skipped"], Value::from(1));
+    let numbers = all_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    // needs_review first, then suggested, then skipped; ties by issue number.
+    assert_eq!(numbers, vec![105, 101, 102, 103, 104, 106]);
+
+    // Combines with filters, limit, and CSV while preserving full-snapshot counts.
+    let filtered = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "decision",
+        "--without-duplicates",
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(filtered.status.code(), Some(0));
+    let filtered_json: Value = serde_json::from_slice(&filtered.stdout).unwrap();
+    assert_eq!(filtered_json["total_issues"], Value::from(6));
+    assert_eq!(filtered_json["shown"], Value::from(2));
+    let filtered_numbers = filtered_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(filtered_numbers, vec![105, 101]);
+
+    let csv = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "decision",
+        "--with-reasons",
+        "--csv",
+    ]);
+    assert_eq!(csv.status.code(), Some(0));
+    let csv_text = String::from_utf8(csv.stdout).unwrap();
+    let lines: Vec<&str> = csv_text.lines().collect();
+    assert_eq!(lines.len(), 3, "{csv_text}");
+    assert!(lines[1].starts_with("105,needs_review,"), "{csv_text}");
+    assert!(lines[2].starts_with("106,skipped,"), "{csv_text}");
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_filters_by_duplicate_absence() {
     let temp = TempDir::new("list-without-duplicates");
     let state_dir = temp.path.join("state");

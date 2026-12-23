@@ -559,6 +559,11 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
                 .cmp(&a.duplicate_count)
                 .then_with(|| a.number.cmp(&b.number))
         }),
+        ListSort::Decision => entries.sort_by(|a, b| {
+            decision_sort_rank(a.decision)
+                .cmp(&decision_sort_rank(b.decision))
+                .then_with(|| a.number.cmp(&b.number))
+        }),
     }
 
     if let Some(limit) = args.limit {
@@ -1569,6 +1574,15 @@ fn history_event_name(event: &LogEvent) -> &'static str {
         LogEvent::CycleStarted { .. } => "cycle_started",
         LogEvent::CycleCompleted { .. } => "cycle_completed",
         LogEvent::RateLimited { .. } => "rate_limited",
+    }
+}
+
+fn decision_sort_rank(decision: &str) -> u8 {
+    match decision {
+        "needs_review" => 0,
+        "suggested" => 1,
+        "skipped" => 2,
+        _ => 3,
     }
 }
 
