@@ -176,7 +176,9 @@ snapshots offline and reports added, removed, and changed issues (decision, cate
 confidence, verified duplicate candidates) in ascending issue-number order, with `--json`
 emitting the same summary and per-issue fields. Neither `list`, `stats`, `diff`, nor `explain`
 modifies `state.json` or `log.jsonl`; both snapshots may point at the same directory to verify
-stability.
+stability. For CI-style gates, `stats --fail-if-needs-review` exits `3` after printing
+normal output when any issue needs review, and `diff --fail-on-change` exits `3` after
+printing normal output when issues were added, removed, or changed.
 
 ## Troubleshooting
 
