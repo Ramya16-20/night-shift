@@ -176,10 +176,11 @@ one-line summaries. `--event <EVENT>` (comma-separated or repeated) filters only
 recent event list by event type, `--since <RFC3339>` filters it to events at or after
 an inclusive RFC3339 cutoff, and `--until <RFC3339>` limits it to events at or before an
 inclusive cutoff (timezone offsets accepted; combine with `--since` for a time window)
-while `total_events` and `counts` remain full-log.
-`--fail-on-event <EVENT>` (comma-separated or repeated) is a CI gate that checks the full
+while `total_events` and `counts` remain full-log. `--search <TEXT>` filters the recent
+list by case-insensitive substring match against rendered summaries and combines with all
+other filters. `--fail-on-event <EVENT>` (comma-separated or repeated) is a CI gate that checks the full
 log and exits `3` after printing output when any matching event type is present, regardless
-of `--event`/`--since`/`--until`/`--limit` filters; it is useful for failing pipelines on `rate_limited` or
+of `--event`/`--since`/`--until`/`--search`/`--limit` filters; it is useful for failing pipelines on `rate_limited` or
 `run_interrupted` logs.
 Malformed lines fail with the 1-based line number.
 

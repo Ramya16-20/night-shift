@@ -2416,6 +2416,125 @@ fn history_filters_recent_events_by_type_with_limits_and_full_counts() {
 }
 
 #[test]
+fn history_searches_recent_summary_text_case_insensitively() {
+    let temp = TempDir::new("history-search");
+    let state_dir = temp.path.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let log = [
+        serde_json::json!({
+            "event": "run_started",
+            "timestamp": 1700000000u64,
+            "source": "fixture:log.json"
+        }),
+        serde_json::json!({
+            "event": "issue_processed",
+            "timestamp": 1700001000u64,
+            "number": 101u64,
+            "classification_reused": false
+        }),
+        serde_json::json!({
+            "event": "rate_limited",
+            "timestamp": 1700002000u64,
+            "cycle": 1,
+            "status": 403,
+            "requested_wait_ms": null,
+            "wait_ms": 100,
+            "capped": true,
+            "message": "slow down"
+        }),
+        serde_json::json!({
+            "event": "run_completed",
+            "timestamp": 1700003000u64,
+            "processed": 3,
+            "reused": 0,
+            "duplicates_recomputed": 0,
+            "total_issues": 3
+        }),
+    ];
+    let log_text = format!(
+        "{}\n",
+        log.iter()
+            .map(|event| serde_json::to_string(event).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    fs::write(state_dir.join(LOG_FILE), &log_text).unwrap();
+
+    let rate = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "SLOW DOWN",
+        "--json",
+    ]);
+    assert_eq!(rate.status.code(), Some(0));
+    let rate_json: Value = serde_json::from_slice(&rate.stdout).unwrap();
+    assert_eq!(rate_json["total_events"], Value::from(4));
+    assert_eq!(rate_json["counts"].as_array().unwrap().len(), 4);
+    let rate_events = rate_json["events"].as_array().unwrap();
+    assert_eq!(rate_events.len(), 1);
+    assert_eq!(rate_events[0]["event"], Value::from("rate_limited"));
+
+    // Search matches rendered summaries (e.g. issue number) and combines with filters.
+    let processed = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "number=#101",
+        "--event",
+        "issue_processed",
+        "--limit",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(processed.status.code(), Some(0));
+    let processed_json: Value = serde_json::from_slice(&processed.stdout).unwrap();
+    assert_eq!(processed_json["total_events"], Value::from(4));
+    let processed_events = processed_json["events"].as_array().unwrap();
+    assert_eq!(processed_events.len(), 1);
+    assert_eq!(processed_events[0]["event"], Value::from("issue_processed"));
+
+    let none = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "no such summary text",
+        "--json",
+    ]);
+    assert_eq!(none.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert_eq!(none_json["total_events"], Value::from(4));
+    assert_eq!(none_json["events"], serde_json::json!([]));
+
+    // The gate still checks the full log even when --search hides the matching event.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--search",
+        "processed=3",
+        "--fail-on-event",
+        "rate_limited",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 4"), "{gated_text}");
+    assert!(gated_text.contains("recent (1):"), "{gated_text}");
+    assert!(
+        gated_text.contains("run_completed processed=3"),
+        "{gated_text}"
+    );
+
+    assert_eq!(
+        fs::read_to_string(state_dir.join(LOG_FILE)).unwrap(),
+        log_text
+    );
+}
+
+#[test]
 fn history_filters_recent_events_by_time_window() {
     let temp = TempDir::new("history-since");
     let state_dir = temp.path.join("state");
