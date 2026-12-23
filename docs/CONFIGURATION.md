@@ -120,10 +120,15 @@ Matching behavior:
 | --- | --- | --- | --- |
 | `formats` | array of strings | `["markdown", "json"]` | Allowed values: `markdown`, `json`, `csv`, `html`. Case-insensitive and deduplicated; empty or unknown values fail with exit code `1`. |
 
-CLI override: pass `--format <FORMAT>` on `triage` using a comma-separated list
+CLI override: pass `--format <FORMAT>` on `triage` or `report` using a comma-separated list
 (`--format csv,html`) and/or repeated flags (`--format csv --format html`). Precedence is
 `--format` > `[report].formats` > default `["markdown", "json"]`. Invalid `--format`
 values exit with code `1` and list the allowed format names.
+
+`night-shift report` reads `[report].formats` from the same configuration discovery rules
+(or `--config <PATH>`) and regenerates `report.*` from saved `state.json` without fetching
+or reclassifying. Its output is byte-identical to the original report for the same stored
+state and selected formats.
 
 Notes on report outputs:
 

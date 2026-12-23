@@ -112,6 +112,9 @@ cargo run -- triage --fixture fixtures/issues.json --format markdown,json,csv,ht
 # 5. Live read-only GitHub intake (GITHUB_TOKEN is optional for public repos)
 cargo run -- triage --repo owner/name --dry-run
 
+# 6. Regenerate reports offline from saved state (no fetch, no reclassification)
+cargo run -- report --state-dir .night-shift --out .night-shift/out --format markdown,json,csv,html
+
 # 7. Operator commands
 cargo run -- doctor --fixture fixtures/issues.json --state-dir .night-shift
 cargo run -- explain 101 --state-dir .night-shift
@@ -152,6 +155,17 @@ Writes the commented starter configuration template bundled from `night-shift.ex
 | --- | --- | --- |
 | `--output <PATH>` | `night-shift.toml` | Destination path for the generated configuration file. |
 | `--force` | off | Overwrite an existing file; without this flag an existing target fails with exit `1` and is left unchanged. |
+
+### `night-shift report [OPTIONS]`
+
+Strictly offline report regeneration from `<state-dir>/state.json`: reconstructs the deterministic morning report using the stored issue payloads and verified outcomes, without fetching from GitHub, reclassifying, or modifying `state.json`/`log.jsonl`. Fails with exit `1` if state is missing, has an incompatible schema version, or lacks stored issue payloads (re-run `triage` to refresh older state).
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config <PATH>` | auto-load `night-shift.toml` | TOML config file for `[report].formats` (CLI `--format` overrides it). |
+| `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
+| `--out <DIR>` | `.night-shift/out` | Directory for regenerated report files. |
+| `--format <FORMAT>` | `markdown,json` (or `[report].formats`) | Report format(s): `markdown`, `json`, `csv`, `html` (comma-separated or repeated). |
 
 ### `night-shift doctor [OPTIONS]`
 
