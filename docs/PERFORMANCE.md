@@ -1,7 +1,8 @@
 # Performance Notes
 
 This document records the duplicate-detection index design and measured
-synthetic benchmark results for `night-shift` `0.1.0`.
+synthetic benchmark results for `night-shift` (measured 2026-12-23 on the
+`DuplicateIndex` implementation released in `0.2.0`).
 
 ## Duplicate index design
 

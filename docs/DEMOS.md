@@ -1,10 +1,12 @@
 # Night Shift Demos
 
 > **Historical capture (2026-12-22):** The outputs below were captured prior to
-> PRs #11-#15 (when the default report formats were `markdown` and `json` only).
-> For current CLI usage, architecture, and benchmarks, see
-> [`../README.md`](../README.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), and
-> [`PERFORMANCE.md`](PERFORMANCE.md).
+> PRs #11-#16 (when the default report formats were `markdown` and `json` only,
+> at `night-shift 0.1.0`). For `0.2.0` verification evidence, CLI usage,
+> architecture, benchmarks, and CI/release workflows, see
+> [`EVIDENCE.md`](EVIDENCE.md), [`../README.md`](../README.md),
+> [`ARCHITECTURE.md`](ARCHITECTURE.md), [`PERFORMANCE.md`](PERFORMANCE.md),
+> and [`CI_CD.md`](CI_CD.md).
 
 All command outputs below were genuinely captured on Windows (PowerShell 5.1)
 from the current debug build (`target\debug\night-shift.exe`, `night-shift 0.1.0`)

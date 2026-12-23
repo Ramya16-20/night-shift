@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Changed
+
+- Bumped crate version from `0.1.0` to `0.2.0` (`Cargo.toml` and `Cargo.lock`) and declared `rust-version = "1.88"` aligned with runtime dependencies and dev-dependency `proptest 1.12.0` (not yet verified locally on a `1.88.0` toolchain).
+- Configured `[profile.release]` (`lto = "thin"`, `codegen-units = 1`, `strip = true`), crate metadata (`authors`, `repository`, `documentation`, `keywords`, `categories`), and coverage artifact patterns in `.gitignore` (`lcov.info`, `*.profraw`, `*.profdata`, `.llvm-cov*`, `/coverage/`).
+
 ### Added
 
 - Optional OpenAI-compatible `/chat/completions` LLM classifier (`src/llm.rs`), off by default (`classifier.mode = "rules"`), with `hybrid` (rule fallback on failure) and `llm` (`unknown`/`0.0` fallback to human review) modes, `[classifier.llm]` config validation (`api_base`, `model`, `api_key_env`, `timeout_secs`, `cache`), untrusted-data prompt framing, strict `deny_unknown_fields` JSON response parsing, verbatim evidence filtering, API key redaction in errors, atomic content-hash caching (`<state-dir>/llm-cache.json`), and offline fake-transport tests (no live LLM API call executed).
@@ -32,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
-- Rewrote `README.md` as a polished project landing page with CI/license/Rust badges, Mermaid architecture diagram, complete CLI and config reference, output table, fixture report excerpt, reliability/safety summary, benchmark table, optional LLM overview, 144-test breakdown, limitations, and roadmap.
+- Rewrote `README.md` as a polished project landing page with CI/license/Rust badges, Mermaid architecture diagram, complete CLI and config reference, output table, fixture report excerpt, reliability/safety summary, benchmark table, optional LLM overview, test breakdown (updated to `168` tests for `0.2.0`), limitations, and roadmap.
 - Added `docs/ARCHITECTURE.md` covering goals/non-goals, module map, pipeline stage contracts and invariants, `state.json`/`log.jsonl` checkpoint design, `--jobs` concurrency, optional LLM architecture and security boundaries, report injection safety, and test strategy map.
 - Added Architecture Decision Records (`docs/adr/0001` through `0006`) and index (`docs/adr/README.md`).
 - Added historical-capture cross-link notes to `docs/DEMOS.md`, `docs/EVIDENCE.md`, and `docs/QUALITY.md`.
@@ -62,3 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Strictly read-only dry-run behavior: no GitHub write code exists in the repository; all suggestions require human approval.
+
+[Unreleased]: https://github.com/Ramya16-20/night-shift/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Ramya16-20/night-shift/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Ramya16-20/night-shift/releases/tag/v0.1.0

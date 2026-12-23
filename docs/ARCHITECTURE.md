@@ -2,7 +2,7 @@
 
 This document describes the design, module boundaries, data flow, invariants,
 checkpointing model, concurrency semantics, and security boundaries of
-`night-shift` (`0.1.0`).
+`night-shift` (`0.2.0`).
 
 ## Goals and non-goals
 
@@ -213,7 +213,7 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `144` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `168` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
@@ -221,11 +221,14 @@ The offline test suite runs `144` tests with zero network access (mocked `HttpTr
 | `tests/checkpoints.rs` | 4 | Counting-classifier resume, basis invalidation, state mismatch rejection, replay byte equality |
 | `tests/cli.rs` | 16 | Help/version, flag conflicts, `--format`, `--config`, error codes, end-to-end fixture runs |
 | `tests/config.rs` | 6 | TOML discovery, precedence, unknown-key rejection, config fingerprint compatibility |
+| `tests/edge_cases.rs` | 8 | Unicode/emoji/CJK pipelines, CSV injection variants, large multibyte inputs, config/state edge cases, `--jobs` override, `--watch --cycles 0` |
 | `tests/fixtures.rs` | 4 | `fixtures/issues.json` schema and expected case mix |
 | `tests/intake.rs` | 11 | Fixture filtering, mocked GitHub pagination, PR filter, `304`, rate limits, origin-restricted auth |
 | `tests/llm.rs` | 3 | Mocked LLM classification, `hybrid` vs `llm` fallback, cache hit/invalidation, redaction |
 | `tests/ops.rs` | 8 | `doctor` (offline & mocked `--online`), `explain` text/JSON, `completions` |
 | `tests/perf.rs` | 6 | `DuplicateIndex` vs brute-force exactness, incremental sanity, `--jobs 2` byte equality |
+| `tests/properties.rs` | 11 | `proptest` invariants for normalization, weighted-Jaccard similarity/`DuplicateIndex`, hashing, state round-trips, CSV/HTML safety |
+| `tests/snapshots.rs` | 5 | `insta` snapshots for fixture Markdown, JSON, CSV, HTML reports and classification/duplicate summaries |
 | `tests/triage.rs` | 4 | Fixture classification, duplicates, order independence, JSON serialization |
 | `tests/verify_report.rs` | 4 | Routing, report contents, CSV/HTML safety, byte determinism |
 | `tests/watch.rs` | 4 | Multi-cycle watch runs, restart cursor reuse, duration bound, exit code `2` |

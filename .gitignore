@@ -5,3 +5,8 @@
 .DS_Store
 .night-shift/
 .night-shift-demo/
+lcov.info
+*.profraw
+*.profdata
+.llvm-cov*
+/coverage/
