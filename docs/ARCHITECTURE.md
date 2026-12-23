@@ -214,11 +214,11 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `176` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `197` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
-| Unit tests (`src/`) | 75 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity and source-label display, CLI parsing, config validation, watch loop |
+| Unit tests (`src/`) | 81 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity and source-label display, CLI parsing, config validation, watch loop, operator formatters/history/verify-state rendering |
 | `tests/checkpoints.rs` | 4 | Counting-classifier resume, basis invalidation, state mismatch rejection, replay byte equality |
 | `tests/cli.rs` | 16 | Help/version, flag conflicts, `--format`, `--config`, error codes, end-to-end fixture runs |
 | `tests/config.rs` | 6 | TOML discovery, precedence, unknown-key rejection, config fingerprint compatibility |
@@ -226,7 +226,7 @@ The offline test suite runs `176` tests with zero network access (mocked `HttpTr
 | `tests/fixtures.rs` | 4 | `fixtures/issues.json` schema and expected case mix |
 | `tests/intake.rs` | 11 | Fixture filtering, mocked GitHub pagination, PR filter, `304`, rate limits, origin-restricted auth |
 | `tests/llm.rs` | 3 | Mocked LLM classification, `hybrid` vs `llm` fallback, cache hit/invalidation, redaction |
-| `tests/ops.rs` | 15 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors, `list` filters/JSON/title sanitization, `doctor` (offline & mocked `--online`), `explain` text/JSON, `completions` |
+| `tests/ops.rs` | 30 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection, `list` filters/JSON/CSV/title sanitization/full-snapshot counts, `stats` aggregates/gates, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors, `history` counts/limits/sanitization/errors, `doctor` (offline & mocked `--online`), `explain` text/JSON, `completions` |
 | `tests/perf.rs` | 6 | `DuplicateIndex` vs brute-force exactness, incremental sanity, `--jobs 2` byte equality |
 | `tests/properties.rs` | 11 | `proptest` invariants for normalization, weighted-Jaccard similarity/`DuplicateIndex`, hashing, state round-trips, CSV/HTML safety |
 | `tests/snapshots.rs` | 5 | `insta` snapshots for fixture Markdown, JSON, CSV, HTML reports and classification/duplicate summaries |
