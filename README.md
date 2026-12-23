@@ -479,7 +479,7 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-pr
 - [`docs/CI_CD.md`](docs/CI_CD.md) — CI jobs, `deny.toml` policy, release workflow, tagging procedure, and local equivalents
 - [`docs/QUALITY.md`](docs/QUALITY.md) — crate hardening, CI workflow, SonarQube status, and limitations
 - [`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md) — native Rust checkpoints vs. pending Omega/Tirion specs
-- [`docs/adr/`](docs/adr/README.md) — architecture decision records (0001-0006)
+- [`docs/adr/`](docs/adr/README.md) - architecture decision records (0001-0008)
 
 ## Contributing & security
 
