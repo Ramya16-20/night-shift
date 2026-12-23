@@ -1832,6 +1832,116 @@ fn list_filters_by_evidence_presence() {
 }
 
 #[test]
+fn list_filters_by_reason_count_bounds() {
+    let temp = TempDir::new("list-reasons-bounds");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    // Fixture #105 has three review reasons and #106 has one; the rest have none.
+    let at_least_two = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-reasons",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(
+        at_least_two.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&at_least_two.stderr)
+    );
+    let at_least_two_json: Value = serde_json::from_slice(&at_least_two.stdout).unwrap();
+    assert_eq!(at_least_two_json["total_issues"], Value::from(6));
+    assert_eq!(at_least_two_json["shown"], Value::from(1));
+    assert_eq!(at_least_two_json["issues"][0]["number"], Value::from(105));
+
+    let exact_one = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-reasons",
+        "1",
+        "--max-reasons",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(exact_one.status.code(), Some(0));
+    let exact_one_json: Value = serde_json::from_slice(&exact_one.stdout).unwrap();
+    assert_eq!(exact_one_json["shown"], Value::from(1));
+    assert_eq!(exact_one_json["issues"][0]["number"], Value::from(106));
+
+    let with_reasons = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-reasons",
+        "--max-reasons",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(with_reasons.status.code(), Some(0));
+    let with_reasons_json: Value = serde_json::from_slice(&with_reasons.stdout).unwrap();
+    assert_eq!(with_reasons_json["shown"], Value::from(1));
+    assert_eq!(with_reasons_json["issues"][0]["number"], Value::from(106));
+
+    let without_reasons = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-reasons",
+        "--max-reasons",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(without_reasons.status.code(), Some(0));
+    let without_reasons_json: Value = serde_json::from_slice(&without_reasons.stdout).unwrap();
+    assert_eq!(without_reasons_json["shown"], Value::from(4));
+    assert!(without_reasons_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|entry| entry["number"] != 105 && entry["number"] != 106));
+
+    // Inverted bounds yield an empty list without failing.
+    let inverted = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-reasons",
+        "2",
+        "--max-reasons",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(inverted.status.code(), Some(0));
+    let inverted_json: Value = serde_json::from_slice(&inverted.stdout).unwrap();
+    assert_eq!(inverted_json["shown"], Value::from(0));
+    assert_eq!(inverted_json["issues"], serde_json::json!([]));
+
+    for bad in ["0", "-1", "abc"] {
+        let invalid = run_cli(&[
+            "list",
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--min-reasons",
+            bad,
+        ]);
+        assert_eq!(invalid.status.code(), Some(2), "input {bad} should fail");
+        assert!(invalid.stdout.is_empty());
+    }
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_filters_by_duplicate_upper_bound() {
     let temp = TempDir::new("list-max-duplicates");
     let state_dir = temp.path.join("state");
