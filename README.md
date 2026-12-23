@@ -29,7 +29,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 | Report formats | Deterministic `report.md` and `report.json` by default, plus optional `report.csv` (formula-injection protected) and self-contained `report.html` dashboard. |
 | Checkpoints & resume | Atomic `state.json` (temp + `sync_all` + rename), append-only `log.jsonl`, `content_hash`/`basis_hash` invalidation, and config-fingerprinted `pipeline_version`. |
 | Watch / overnight mode | Repeated polling (`--watch`, `--interval`, `--duration`, `--cycles`) with cursor/ETag reuse and bounded rate-limit retry/backoff. |
-| Operator commands | `doctor` (offline checks + optional `--online`), `explain <NUMBER>`, and `completions <SHELL>`. |
+| Operator commands | `init` (starter config), `report` (offline report regeneration), `list` (stored decisions), `doctor` (offline checks + optional `--online`), `explain <NUMBER>`, and `completions <SHELL>`. |
 | Validated config | Optional `night-shift.toml` / `--config <PATH>` with `deny_unknown_fields` and precedence `CLI > config > defaults`. |
 | Hardening | `#![forbid(unsafe_code)]`, strict origin-restricted auth headers, `RedirectAuthHeaders::Never`, no secrets in logs or reports. |
 
@@ -395,6 +395,7 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-pr
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module map, pipeline contracts, state schema, concurrency, security boundaries
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — TOML schema, validation rules, precedence, GitHub Enterprise, LLM config
+- [`docs/OPERATIONS.md`](docs/OPERATIONS.md) — operator runbook: bootstrap, triage, offline report/list, watch mode, recovery, troubleshooting, secret hygiene
 - [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — `DuplicateIndex` design, `--jobs` parallelism, synthetic benchmarks
 - [`docs/DEMOS.md`](docs/DEMOS.md) — captured interrupted-run, resume, replay, and 2-cycle watch smoke outputs
 - [`docs/EVIDENCE.md`](docs/EVIDENCE.md) — captured verification results and live read-only GitHub smoke check

@@ -48,7 +48,7 @@ cargo deny check
 cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info
 ```
 
-See [`docs/CI_CD.md`](docs/CI_CD.md) for the full CI job matrix, `deny.toml` policy, and release tagging procedure.
+See [`docs/CI_CD.md`](docs/CI_CD.md) for the full CI job matrix, `deny.toml` policy, and release tagging procedure, and [`docs/OPERATIONS.md`](docs/OPERATIONS.md) for the operator runbook (bootstrap, triage, offline report/list, watch mode, recovery, and troubleshooting).
 
 Run `cargo fmt` to apply formatting rules defined in `rustfmt.toml`.
 
