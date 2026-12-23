@@ -20,6 +20,7 @@ pub mod config;
 pub mod duplicates;
 pub mod error;
 pub mod intake;
+pub mod llm;
 pub mod model;
 pub mod normalize;
 pub mod ops;
@@ -37,7 +38,7 @@ use std::process::ExitCode;
 use clap::{CommandFactory, Parser};
 use serde::{Deserialize, Serialize};
 
-use crate::classify::{Classifier, RuleClassifier};
+use crate::classify::Classifier;
 use crate::cli::{Cli, Command, TriageArgs, DEFAULT_FIXTURE_PATH};
 use crate::config::{resolve_jobs, Config};
 use crate::duplicates::suggest_duplicates;
@@ -46,6 +47,7 @@ use crate::intake::fixture::FixtureSource;
 use crate::intake::github::GitHubSource;
 use crate::intake::FetchRequest;
 use crate::intake::IssueSource;
+use crate::llm::ConfiguredClassifier;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
 use crate::ops::{run_completions, run_doctor, run_explain};
 use crate::pipeline::{
@@ -243,7 +245,7 @@ enum TriageRun {
 
 fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
     let app_config = Config::load(args.config.as_deref())?;
-    let classifier = RuleClassifier::from_config(&app_config.classifier);
+    let classifier = ConfiguredClassifier::from_config(&app_config.classifier, &args.state_dir);
     let mut policy = PipelinePolicy::from_config(&app_config);
     policy.jobs = resolve_jobs(args.jobs.unwrap_or(app_config.performance.jobs));
     if let Some(cli_formats) = &args.format {

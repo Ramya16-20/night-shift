@@ -32,9 +32,57 @@ All tables and structs use `#[serde(default, deny_unknown_fields)]`.
 
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
+| `mode` | string | `"rules"` | Classification backend: `"rules"` (default offline), `"hybrid"` (LLM first, rule fallback on failure), or `"llm"` (LLM only, `unknown`/`0.0` fallback on failure). |
 | `min_confidence` | float | `0.6` | Minimum confidence required for `suggested` routing (finite, `0.0..=1.0`). |
 | `extra_labels` | table | empty | Additional labels per category (`bug`, `enhancement`, `documentation`, `performance`). |
 | `extra_keywords` | table | empty | Additional strong keywords or multi-word phrases per category. |
+| `llm` | table | defaults | Optional OpenAI-compatible `/chat/completions` settings (see below). |
+
+### `[classifier.llm]`
+
+Optional OpenAI-compatible `/chat/completions` classifier settings. Unused while
+`classifier.mode = "rules"` (default), but validated whenever present.
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `api_base` | string | `"https://api.openai.com/v1"` | HTTPS base URL (non-root paths like `/v1` or `/openai/v1` and trailing `/` allowed; no whitespace, control chars, backslashes, userinfo, query, or fragment). |
+| `model` | string | `"gpt-4o-mini"` | Non-empty model identifier (`[A-Za-z0-9._:/-]+`). |
+| `api_key_env` | string | `"OPENAI_API_KEY"` | Environment variable name holding the API key (never hardcoded in config). |
+| `timeout_secs` | integer | `30` | Per-request timeout in seconds (`1..=120`). |
+| `cache` | boolean | `true` | Cache successful parsed LLM classifications in `<state-dir>/llm-cache.json`. |
+
+Fallback, caching, and security behavior:
+
+- **Fallback**: on missing/blank API key, transport/timeout failure, non-2xx HTTP status,
+  invalid JSON envelope, or schema violation, `"hybrid"` falls back to `RuleClassifier`
+  for that issue while `"llm"` returns `unknown` with confidence `0.0` and no evidence so
+  verification routes the issue to human review.
+- **Verification**: LLM responses use strict `deny_unknown_fields` JSON parsing, keep only
+  verbatim quotes present in the original issue (capped at 4), and still pass through
+  `src/verify.rs` (including low-confidence human-review routing).
+- **Cache**: when `cache = true`, successful LLM classifications are stored atomically in
+  `<state-dir>/llm-cache.json` keyed by SHA-256 of `(api_base, model, prompt_version, content_hash)`.
+  Errors and fallback results are never cached. Corrupt cache files are ignored gracefully,
+  and cache hits are re-validated verbatim against the current issue before use.
+- **Security**: the API key is read only from the environment variable named by
+  `api_key_env`, sent only as `Authorization: Bearer <key>` to the configured `api_base`
+  endpoint with `RedirectAuthHeaders::Never`, never logged, and redacted from error excerpts.
+  Issue title, body, and labels are JSON-encoded as untrusted data inside the user message,
+  paired with a fixed system prompt instructing the model to ignore embedded instructions.
+
+Example LLM configuration:
+
+```toml
+[classifier]
+mode = "hybrid"
+
+[classifier.llm]
+api_base = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+api_key_env = "OPENAI_API_KEY"
+timeout_secs = 30
+cache = true
+```
 
 Allowed keys inside `[classifier.extra_labels]` and `[classifier.extra_keywords]` are
 strictly `bug`, `enhancement`, `documentation`, and `performance`. Any other key (such as
@@ -104,7 +152,13 @@ Notes on parallel classification:
 
 ## Validation rules
 
+- `classifier.mode` must be `"rules"`, `"hybrid"`, or `"llm"`.
 - `classifier.min_confidence` and `duplicates.threshold` must be finite and within `0.0..=1.0`.
+- `classifier.llm.api_base` must be a valid `https://` URL with a non-empty host, no userinfo (`@`),
+  no whitespace/control/backslash characters, and no `?` query or `#` fragment.
+- `classifier.llm.model` must be non-empty and contain only ASCII letters, digits, `.`, `_`, `:`, `/`, or `-`.
+- `classifier.llm.api_key_env` must be non-empty and match `[A-Za-z_][A-Za-z0-9_]*`.
+- `classifier.llm.timeout_secs` must be within `1..=120`.
 - `duplicates.max_suggestions` must be within `1..=100`.
 - `performance.jobs` must be within `0..=64`.
 - Entries in `extra_labels` and `extra_keywords` must not be empty or whitespace-only.
@@ -137,11 +191,10 @@ token_env = "GHE_TOKEN"
 
 ## Checkpoint compatibility
 
-When `classifier` and `duplicates` settings match built-in defaults, `state.json` stores
-the existing `pipeline_version` (`rules-v1/dup-weighted-jaccard-v1`). When any
-classification rule, confidence threshold, or duplicate threshold/cap differs from the
-defaults, Night Shift appends a deterministic SHA-256 prefix (`/cfg-<hex>`) to
-`pipeline_version`.
+When `classifier` (mode, LLM endpoint/model/key env, rules, threshold) and `duplicates`
+settings match built-in defaults, `state.json` stores the existing `pipeline_version`
+(`rules-v1/dup-weighted-jaccard-v1`). When any of those settings differs from the defaults,
+Night Shift appends a deterministic SHA-256 prefix (`/cfg-<hex>`) to `pipeline_version`.
 
 If an existing `state.json` was created with a different configuration, Night Shift fails
 with exit code `1` and instructs you to use a fresh `--state-dir` rather than silently
