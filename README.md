@@ -8,7 +8,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`203` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 — including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` — with the current unreleased tree verified in [CI run `51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885) (commit `59ebacd`), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
+> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`203` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 — including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` — with the current unreleased tree verified in [CI run `51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784) (commit `bda0f3f`, 203-test tree; earlier 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 
@@ -260,7 +260,7 @@ Offline by default; checks config validation, report formats, state directory wr
 
 ### `night-shift explain <NUMBER> [OPTIONS]`
 
-Inspects a stored issue record in `<state-dir>/state.json` and displays its decision (`suggested`, `needs_review`, or `skipped`), category, confidence, verbatim evidence citations, duplicate suggestions, review reasons, and short content/basis hashes. Text output replaces control characters in free-form stored fields (title, state, URL, review reasons) with spaces so terminal output cannot be manipulated; `--json` emits the raw stored strings escaped by JSON.
+Inspects a stored issue record in `<state-dir>/state.json` and displays its decision (`suggested`, `needs_review`, or `skipped`), category, confidence, verbatim evidence citations, duplicate suggestions, review reasons, and short content/basis hashes. Text output replaces control characters in free-form stored fields (title, state, issue and evidence-source URLs, review reasons) with spaces so terminal output cannot be manipulated; `--json` emits the raw stored strings escaped by JSON.
 
 | Argument / Flag | Default | Description |
 | --- | --- | --- |

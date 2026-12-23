@@ -187,9 +187,10 @@ read-only `GET <api_base>/rate_limit` connectivity check.
 
 `explain <NUMBER>` reads only `state.json` and prints the decision, category, confidence,
 verbatim evidence, duplicate suggestions, review reasons, and short content/basis hashes.
-Text output replaces control characters in free-form stored fields (title, state, URL,
-review reasons) with spaces so terminal output cannot be manipulated. Add `--json` for
-machine-readable output preserving the raw stored strings escaped by JSON.
+Text output replaces control characters in free-form stored fields (title, state, issue
+and evidence-source URLs, review reasons) with spaces so terminal output cannot be
+manipulated. Add `--json` for machine-readable output preserving the raw stored strings
+escaped by JSON.
 
 `report` regenerates reports from saved state offline. Add `--check` to compare expected
 bytes with existing files under `--out`: it prints `match`/`missing`/`drift` per format,
