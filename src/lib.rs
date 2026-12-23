@@ -214,19 +214,59 @@ where
         },
         Some(Command::Report(report_args)) => match run_report(&report_args) {
             Ok(run) => {
-                let mut summary = format!(
-                    "regenerated report from '{}' (source: {})\nissues={} suggested={} needs_review={} skipped={} duplicate_suggestions={}",
-                    run.state_path.display(),
-                    run.report.source,
-                    run.report.summary.issues_fetched,
-                    run.report.summary.suggested,
-                    run.report.summary.needs_review,
-                    run.report.summary.skipped,
-                    run.report.summary.duplicate_suggestions,
-                );
-                append_written_report_lines(&mut summary, &run.written);
-                println!("{summary}");
-                ExitCode::SUCCESS
+                if let Some(check) = &run.check {
+                    let match_count = check
+                        .files
+                        .iter()
+                        .filter(|file| file.status == "match")
+                        .count();
+                    let missing_count = check
+                        .files
+                        .iter()
+                        .filter(|file| file.status == "missing")
+                        .count();
+                    let drift_count = check
+                        .files
+                        .iter()
+                        .filter(|file| file.status == "drift")
+                        .count();
+                    println!(
+                        "checked report files in '{}' (source: {})\nfiles={} match={} missing={} drift={}",
+                        check.out_dir.display(),
+                        run.report.source,
+                        check.files.len(),
+                        match_count,
+                        missing_count,
+                        drift_count
+                    );
+                    for file in &check.files {
+                        println!(
+                            "  {}: {} ({})",
+                            file.format,
+                            file.status,
+                            file.path.display()
+                        );
+                    }
+                    if check.all_match {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(GATE_EXIT_CODE)
+                    }
+                } else {
+                    let mut summary = format!(
+                        "regenerated report from '{}' (source: {})\nissues={} suggested={} needs_review={} skipped={} duplicate_suggestions={}",
+                        run.state_path.display(),
+                        run.report.source,
+                        run.report.summary.issues_fetched,
+                        run.report.summary.suggested,
+                        run.report.summary.needs_review,
+                        run.report.summary.skipped,
+                        run.report.summary.duplicate_suggestions,
+                    );
+                    append_written_report_lines(&mut summary, &run.written);
+                    println!("{summary}");
+                    ExitCode::SUCCESS
+                }
             }
             Err(err) => {
                 eprintln!("error: {err}");
