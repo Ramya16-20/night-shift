@@ -2437,4 +2437,59 @@ mod tests {
             "cycle=2 status=429 requested_wait_ms=3000 wait_ms=1000 capped=true message=slow now"
         );
     }
+
+    #[test]
+    fn render_verify_state_and_history_text_cover_errors_and_counts() {
+        let verify = VerifyStateOutput {
+            state_path: "/tmp/state.json".to_string(),
+            source: "fixture /tmp/issues.json".to_string(),
+            schema_version: 1,
+            valid: false,
+            checked: 2,
+            without_payload: 1,
+            error_count: 2,
+            errors: vec![
+                VerifyStateError {
+                    number: Some(101),
+                    code: "content_hash_mismatch",
+                    message: "stored hash differs".to_string(),
+                },
+                VerifyStateError {
+                    number: None,
+                    code: "source_mismatch",
+                    message: "unexpected shape".to_string(),
+                },
+            ],
+        };
+        let verify_text = render_verify_state_text(&verify);
+        assert_eq!(
+            verify_text,
+            "state: /tmp/state.json\nsource: fixture /tmp/issues.json\nschema_version: 1\nvalid: false\nchecked: 2\nwithout_payload: 1\nerrors: 2\n  #101 content_hash_mismatch: stored hash differs\n  source_mismatch: unexpected shape\n"
+        );
+
+        let history = HistoryOutput {
+            log_path: "/tmp/log.jsonl".to_string(),
+            total_events: 3,
+            counts: vec![
+                EventCount {
+                    event: "rate_limited",
+                    count: 2,
+                },
+                EventCount {
+                    event: "run_started",
+                    count: 1,
+                },
+            ],
+            events: vec![HistoryEvent {
+                event: "run_started",
+                timestamp: 42,
+                summary: "source=fixture".to_string(),
+            }],
+        };
+        let history_text = render_history_text(&history);
+        assert_eq!(
+            history_text,
+            "log: /tmp/log.jsonl\ntotal_events: 3\ncount rate_limited: 2\ncount run_started: 1\nrecent (1):\n42 run_started source=fixture\n"
+        );
+    }
 }
