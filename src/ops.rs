@@ -541,6 +541,16 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         if args.without_reasons && !record.verified.reasons.is_empty() {
             continue;
         }
+        if let Some(min_reasons) = args.min_reasons {
+            if record.verified.reasons.len() < min_reasons {
+                continue;
+            }
+        }
+        if let Some(max_reasons) = args.max_reasons {
+            if record.verified.reasons.len() > max_reasons {
+                continue;
+            }
+        }
 
         entries.push(ListEntry {
             number,

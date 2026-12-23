@@ -218,7 +218,10 @@ single JSON object (`out_dir`, `source`, `files`, `all_match`) with the same exi
 for a closed range),
 `--with-evidence` / `--without-evidence` (classification evidence presence; mutually
 exclusive), `--with-reasons` / `--without-reasons` (stored review reason presence; mutually
-exclusive), `--with-duplicates`, `--without-duplicates` (verified duplicate presence;
+exclusive; `--without-reasons` also conflicts with `--min-reasons`),
+`--min-reasons <N>` (at least N stored review reasons) and `--max-reasons <N>` (at most N
+stored review reasons, `>= 1`; combine for a closed range, where an inverted range yields
+an empty list), `--with-duplicates`, `--without-duplicates` (verified duplicate presence;
 mutually exclusive; `--without-duplicates` also conflicts with `--min-duplicates`),
 `--min-duplicates <N>` (at least N verified duplicate suggestions) and
 `--max-duplicates <N>` (at most N verified duplicate suggestions, `>= 1`; combine with

@@ -169,9 +169,17 @@ pub struct ListArgs {
     #[arg(long, conflicts_with = "without_reasons")]
     pub with_reasons: bool,
 
-    /// Only list issues with no stored review reasons.
-    #[arg(long, conflicts_with = "with_reasons")]
+    /// Only list issues with no stored review reasons (conflicts with `--with-reasons` and `--min-reasons`).
+    #[arg(long, conflicts_with_all = ["with_reasons", "min_reasons"])]
     pub without_reasons: bool,
+
+    /// Only list issues with at least this many stored review reasons (>= 1).
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub min_reasons: Option<usize>,
+
+    /// Only list issues with at most this many stored review reasons (>= 1).
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub max_reasons: Option<usize>,
 
     /// Only list issues with at least one verified duplicate suggestion.
     #[arg(long, conflicts_with = "without_duplicates")]
@@ -839,6 +847,10 @@ mod tests {
             "0.85",
             "--with-evidence",
             "--with-reasons",
+            "--min-reasons",
+            "1",
+            "--max-reasons",
+            "2",
             "--with-duplicates",
             "--min-duplicates",
             "2",
@@ -864,6 +876,8 @@ mod tests {
         assert!(!args.without_evidence);
         assert!(args.with_reasons);
         assert!(!args.without_reasons);
+        assert_eq!(args.min_reasons, Some(1));
+        assert_eq!(args.max_reasons, Some(2));
         assert!(args.with_duplicates);
         assert_eq!(args.min_duplicates, Some(2));
         assert_eq!(args.max_duplicates, Some(3));
@@ -915,6 +929,8 @@ mod tests {
         assert_eq!(default_args.max_confidence, None);
         assert_eq!(default_args.min_duplicates, None);
         assert_eq!(default_args.max_duplicates, None);
+        assert_eq!(default_args.min_reasons, None);
+        assert_eq!(default_args.max_reasons, None);
         assert!(!default_args.with_evidence);
         assert!(!default_args.without_evidence);
         assert!(!default_args.with_reasons);
@@ -951,6 +967,24 @@ mod tests {
             reasons_conflict.to_string().contains("--with-reasons")
                 || reasons_conflict.to_string().contains("--without-reasons"),
             "{reasons_conflict}"
+        );
+
+        let reasons_threshold_conflict = Cli::try_parse_from([
+            "night-shift",
+            "list",
+            "--without-reasons",
+            "--min-reasons",
+            "1",
+        ])
+        .expect_err("--without-reasons and --min-reasons conflict");
+        assert!(
+            reasons_threshold_conflict
+                .to_string()
+                .contains("--without-reasons")
+                || reasons_threshold_conflict
+                    .to_string()
+                    .contains("--min-reasons"),
+            "{reasons_threshold_conflict}"
         );
 
         let duplicate_conflict = Cli::try_parse_from([
@@ -990,6 +1024,8 @@ mod tests {
             ["night-shift", "list", "--limit", "0"],
             ["night-shift", "list", "--min-duplicates", "0"],
             ["night-shift", "list", "--max-duplicates", "0"],
+            ["night-shift", "list", "--min-reasons", "0"],
+            ["night-shift", "list", "--max-reasons", "0"],
             ["night-shift", "list", "--min-confidence", "1.5"],
             ["night-shift", "list", "--max-confidence", "-0.1"],
             ["night-shift", "list", "--sort", "oldest"],
