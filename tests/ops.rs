@@ -81,6 +81,7 @@ fn top_level_help_lists_all_operator_commands() {
         "init",
         "report",
         "list",
+        "stats",
         "doctor",
         "explain",
         "completions",
@@ -340,6 +341,117 @@ fn report_rejects_state_without_stored_issue_payload() {
     assert!(stderr.contains("101"), "{stderr}");
     assert!(stderr.contains("re-run triage"), "{stderr}");
     assert!(!regenerated_out.exists());
+}
+
+#[test]
+fn stats_reports_fixture_aggregates_and_json_without_touching_state() {
+    let temp = TempDir::new("stats");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let text_out = run_cli(&["stats", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(text_out.status.code(), Some(0));
+    let text = String::from_utf8(text_out.stdout).unwrap();
+    assert!(text.contains("source: fixture "), "{text}");
+    assert!(
+        text.contains("state: schema_version=1 pipeline_version=rules-v1/dup-weighted-jaccard-v1"),
+        "{text}"
+    );
+    assert!(text.contains("issues: 6"), "{text}");
+    assert!(
+        text.contains("decisions: suggested=4 needs_review=1 skipped=1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("categories: bug=2 enhancement=1 documentation=1 performance=1 unknown=1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("evidence: with_evidence=5 without_evidence=1"),
+        "{text}"
+    );
+    assert!(text.contains("duplicates: with_duplicates=1"), "{text}");
+    assert!(text.contains("reviews: with_reasons=2"), "{text}");
+
+    let json_out = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(parsed["total_issues"], Value::from(6));
+    assert_eq!(parsed["suggested"], Value::from(4));
+    assert_eq!(parsed["needs_review"], Value::from(1));
+    assert_eq!(parsed["skipped"], Value::from(1));
+    assert_eq!(parsed["with_evidence"], Value::from(5));
+    assert_eq!(parsed["without_evidence"], Value::from(1));
+    assert_eq!(parsed["with_duplicate_suggestions"], Value::from(1));
+    assert_eq!(parsed["with_review_reasons"], Value::from(2));
+    assert_eq!(parsed["schema_version"], Value::from(1));
+    assert_eq!(
+        parsed["pipeline_version"],
+        Value::from("rules-v1/dup-weighted-jaccard-v1")
+    );
+    let categories = parsed["categories"].as_array().unwrap();
+    let pairs = categories
+        .iter()
+        .map(|entry| {
+            (
+                entry["category"].as_str().unwrap().to_string(),
+                entry["count"].as_u64().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        pairs,
+        vec![
+            ("bug".to_string(), 2),
+            ("enhancement".to_string(), 1),
+            ("documentation".to_string(), 1),
+            ("performance".to_string(), 1),
+            ("unknown".to_string(), 1),
+        ]
+    );
+
+    assert_eq!(fs::read(state_dir.join(STATE_FILE)).unwrap(), state_before);
+    assert_eq!(fs::read(state_dir.join(LOG_FILE)).unwrap(), log_before);
+}
+
+#[test]
+fn stats_rejects_missing_state_and_incompatible_schema() {
+    let temp = TempDir::new("stats-errors");
+    let missing = run_cli(&[
+        "stats",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+    let missing_stderr = String::from_utf8(missing.stderr).unwrap();
+    assert!(
+        missing_stderr.contains("no state found at"),
+        "{missing_stderr}"
+    );
+    assert!(
+        missing_stderr.contains("run triage first"),
+        "{missing_stderr}"
+    );
+
+    let bad_state_dir = temp.path.join("bad-schema");
+    let mut bad_snapshot = StateSnapshot::new("fixture:test.json");
+    bad_snapshot.schema_version = 99;
+    StateStore::new(&bad_state_dir)
+        .save_snapshot(&bad_snapshot)
+        .unwrap();
+    let bad = run_cli(&["stats", "--state-dir", bad_state_dir.to_str().unwrap()]);
+    assert_eq!(bad.status.code(), Some(1));
+    let bad_stderr = String::from_utf8(bad.stderr).unwrap();
+    assert!(bad_stderr.contains("schema_version"), "{bad_stderr}");
 }
 
 #[test]
