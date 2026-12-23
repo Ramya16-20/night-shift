@@ -1832,6 +1832,139 @@ fn list_filters_by_evidence_presence() {
 }
 
 #[test]
+fn list_filters_by_confidence_range() {
+    let temp = TempDir::new("list-confidence-range");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    let at_most = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--max-confidence",
+        "0.80",
+        "--json",
+    ]);
+    assert_eq!(
+        at_most.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&at_most.stderr)
+    );
+    let at_most_json: Value = serde_json::from_slice(&at_most.stdout).unwrap();
+    assert_eq!(at_most_json["total_issues"], Value::from(6));
+    assert_eq!(at_most_json["suggested"], Value::from(4));
+    assert_eq!(at_most_json["needs_review"], Value::from(1));
+    assert_eq!(at_most_json["skipped"], Value::from(1));
+    let numbers = at_most_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers, vec![104, 105, 106]);
+    assert_eq!(at_most_json["shown"], Value::from(3));
+
+    // Inclusive bounds combine into a closed confidence range.
+    let range = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-confidence",
+        "0.70",
+        "--max-confidence",
+        "0.80",
+    ]);
+    assert_eq!(range.status.code(), Some(0));
+    let range_text = String::from_utf8(range.stdout).unwrap();
+    assert!(
+        range_text.contains("issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)"),
+        "{range_text}"
+    );
+    assert!(range_text.contains("#104"), "{range_text}");
+    assert!(range_text.contains("#106"), "{range_text}");
+    assert!(!range_text.contains("#101"), "{range_text}");
+
+    // Exact boundary values are included.
+    let boundary = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-confidence",
+        "0.7929",
+        "--max-confidence",
+        "0.7929",
+        "--csv",
+    ]);
+    assert_eq!(boundary.status.code(), Some(0));
+    let boundary_csv = String::from_utf8(boundary.stdout).unwrap();
+    let lines: Vec<&str> = boundary_csv.lines().collect();
+    assert_eq!(lines.len(), 2, "{boundary_csv}");
+    assert!(lines[1].starts_with("104,"), "{boundary_csv}");
+
+    // Conflicting bounds yield an empty list without failing.
+    let inverted = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--min-confidence",
+        "0.90",
+        "--max-confidence",
+        "0.10",
+        "--json",
+    ]);
+    assert_eq!(inverted.status.code(), Some(0));
+    let inverted_json: Value = serde_json::from_slice(&inverted.stdout).unwrap();
+    assert_eq!(inverted_json["shown"], Value::from(0));
+    assert_eq!(inverted_json["issues"], serde_json::json!([]));
+    assert_eq!(inverted_json["total_issues"], Value::from(6));
+
+    // Combines with sorting, limit, and other filters while keeping full counts.
+    let sorted = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--max-confidence",
+        "0.80",
+        "--sort",
+        "confidence",
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(sorted.status.code(), Some(0));
+    let sorted_json: Value = serde_json::from_slice(&sorted.stdout).unwrap();
+    let sorted_numbers = sorted_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    // Descending confidence: #104 (0.7929), then #106 (0.78).
+    assert_eq!(sorted_numbers, vec![104, 106]);
+
+    for bad in ["1.5", "-0.1", "abc"] {
+        let invalid = run_cli(&[
+            "list",
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--max-confidence",
+            bad,
+        ]);
+        assert_eq!(invalid.status.code(), Some(2), "input {bad} should fail");
+        assert!(invalid.stdout.is_empty());
+    }
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_filters_by_review_reason_presence() {
     let temp = TempDir::new("list-reasons");
     let state_dir = temp.path.join("state");

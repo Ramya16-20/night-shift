@@ -153,6 +153,10 @@ pub struct ListArgs {
     #[arg(long, value_name = "CONFIDENCE", value_parser = parse_confidence)]
     pub min_confidence: Option<f64>,
 
+    /// Only list issues whose stored confidence is at most this value (0.0..=1.0).
+    #[arg(long, value_name = "CONFIDENCE", value_parser = parse_confidence)]
+    pub max_confidence: Option<f64>,
+
     /// Only list issues with at least one stored classification evidence citation.
     #[arg(long, conflicts_with = "without_evidence")]
     pub with_evidence: bool,
@@ -809,6 +813,8 @@ mod tests {
             "5",
             "--min-confidence",
             "0.75",
+            "--max-confidence",
+            "0.85",
             "--with-evidence",
             "--with-reasons",
             "--with-duplicates",
@@ -829,6 +835,7 @@ mod tests {
         assert_eq!(args.label.as_deref(), Some("bug"));
         assert_eq!(args.limit, Some(5));
         assert_eq!(args.min_confidence, Some(0.75));
+        assert_eq!(args.max_confidence, Some(0.85));
         assert!(args.with_evidence);
         assert!(!args.without_evidence);
         assert!(args.with_reasons);
@@ -863,6 +870,8 @@ mod tests {
         assert_eq!(default_args.search, None);
         assert_eq!(default_args.label, None);
         assert_eq!(default_args.limit, None);
+        assert_eq!(default_args.min_confidence, None);
+        assert_eq!(default_args.max_confidence, None);
         assert_eq!(default_args.min_duplicates, None);
         assert!(!default_args.with_evidence);
         assert!(!default_args.without_evidence);
@@ -905,6 +914,7 @@ mod tests {
             ["night-shift", "list", "--limit", "0"],
             ["night-shift", "list", "--min-duplicates", "0"],
             ["night-shift", "list", "--min-confidence", "1.5"],
+            ["night-shift", "list", "--max-confidence", "-0.1"],
             ["night-shift", "list", "--sort", "oldest"],
             ["night-shift", "list", "--category", "security"],
         ] {
