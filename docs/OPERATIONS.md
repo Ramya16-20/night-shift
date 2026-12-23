@@ -172,7 +172,9 @@ which is useful before gating CI on full payload coverage.
 
 `history` parses `log.jsonl` offline, summarizes event counts by type, and lists the most
 recent events newest-first (`--limit`, default 20) with control-character-sanitized
-one-line summaries. Malformed lines fail with the 1-based line number.
+one-line summaries. `--event <EVENT>` (comma-separated or repeated) filters only the
+recent event list by event type while `total_events` and `counts` remain full-log.
+Malformed lines fail with the 1-based line number.
 
 `doctor` checks configuration, report formats, state-directory writability, state-source
 compatibility, `log.jsonl` parseability, and token env-var presence without printing secret

@@ -1409,6 +1409,13 @@ pub fn run_history(args: &HistoryArgs) -> Result<String, String> {
     let events = parsed
         .iter()
         .rev()
+        .filter(|event| {
+            args.event.is_empty()
+                || args
+                    .event
+                    .iter()
+                    .any(|filter| filter.as_str() == history_event_name(event))
+        })
         .take(limit)
         .map(|event| HistoryEvent {
             event: history_event_name(event),
