@@ -190,6 +190,7 @@ Offline aggregate view of `<state-dir>/state.json`: total issues, decision count
 | --- | --- | --- |
 | `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
 | `--json` | off | Emit counts, categories, source, schema/pipeline versions as pretty-printed JSON. |
+| `--fail-if-needs-review` | off | Print normal output, then exit with code `3` when any issue has `needs_review` status. |
 
 ### `night-shift diff [OPTIONS]`
 
@@ -200,6 +201,7 @@ Offline comparison of two saved state snapshots, sorted by ascending issue numbe
 | `--from <DIR>` | required | Baseline state directory containing `state.json`. |
 | `--to <DIR>` | required | Newer state directory containing `state.json`. |
 | `--json` | off | Emit the comparison, versions, counts, and per-issue changes as pretty-printed JSON. |
+| `--fail-on-change` | off | Print normal output, then exit with code `3` when any issue was added, removed, or changed. |
 
 ### `night-shift doctor [OPTIONS]`
 

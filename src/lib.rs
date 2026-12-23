@@ -51,6 +51,7 @@ use crate::llm::ConfiguredClassifier;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
 use crate::ops::{
     run_completions, run_diff, run_doctor, run_explain, run_init, run_list, run_report, run_stats,
+    GATE_EXIT_CODE,
 };
 use crate::pipeline::{
     run_pipeline_with_policy_parallel, run_watch_with_policy_parallel, stage_intake,
@@ -243,9 +244,13 @@ where
             }
         },
         Some(Command::Stats(stats_args)) => match run_stats(&stats_args) {
-            Ok(output) => {
-                print!("{output}");
-                ExitCode::SUCCESS
+            Ok(run) => {
+                print!("{}", run.output);
+                if run.gate_failed {
+                    ExitCode::from(GATE_EXIT_CODE)
+                } else {
+                    ExitCode::SUCCESS
+                }
             }
             Err(err) => {
                 eprintln!("error: {err}");
@@ -253,9 +258,13 @@ where
             }
         },
         Some(Command::Diff(diff_args)) => match run_diff(&diff_args) {
-            Ok(output) => {
-                print!("{output}");
-                ExitCode::SUCCESS
+            Ok(run) => {
+                print!("{}", run.output);
+                if run.gate_failed {
+                    ExitCode::from(GATE_EXIT_CODE)
+                } else {
+                    ExitCode::SUCCESS
+                }
             }
             Err(err) => {
                 eprintln!("error: {err}");

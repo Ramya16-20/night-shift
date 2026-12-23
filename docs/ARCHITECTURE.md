@@ -200,6 +200,7 @@ All production code avoids panics on user or network input and propagates typed 
 | `0` | Successful run (`triage`, `init`, `report`, `list`, `stats`, `diff`, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status). |
 | `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, missing stored issue payload for `report`, missing `explain` issue, or `doctor` failure. |
 | `2` | CLI misuse caught by `clap` (invalid flags, conflicts, bad duration/cycles/jobs). |
+| `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed) or `diff --fail-on-change` (snapshot changed); normal output is still printed first. |
 | `75` | Simulated interruption from `--fail-after <N>`. |
 
 ## Report formats and injection safety

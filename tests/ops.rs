@@ -1282,3 +1282,120 @@ fn completions_generate_scripts_and_reject_invalid_shell() {
     let bad = run_cli(&["completions", "cmdexe"]);
     assert_eq!(bad.status.code(), Some(2));
 }
+
+#[test]
+fn stats_gate_exits_three_only_when_review_is_needed() {
+    let temp = TempDir::new("stats-gate");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let text = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-if-needs-review",
+    ]);
+    assert_eq!(text.status.code(), Some(3));
+    assert!(text.stderr.is_empty());
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        stdout.contains("decisions: suggested=4 needs_review=1 skipped=1"),
+        "{stdout}"
+    );
+
+    let json = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+        "--fail-if-needs-review",
+    ]);
+    assert_eq!(json.status.code(), Some(3));
+    let parsed: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(parsed["needs_review"], Value::from(1));
+
+    let clean_dir = temp.path.join("clean");
+    let clean = StateSnapshot::new("fixture:clean.json");
+    StateStore::new(&clean_dir).save_snapshot(&clean).unwrap();
+    let clean_out = run_cli(&[
+        "stats",
+        "--state-dir",
+        clean_dir.to_str().unwrap(),
+        "--fail-if-needs-review",
+    ]);
+    assert_eq!(clean_out.status.code(), Some(0));
+    let clean_stdout = String::from_utf8(clean_out.stdout).unwrap();
+    assert!(
+        clean_stdout.contains("decisions: suggested=0 needs_review=0 skipped=0"),
+        "{clean_stdout}"
+    );
+
+    let missing = run_cli(&[
+        "stats",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+        "--fail-if-needs-review",
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+}
+
+#[test]
+fn diff_gate_exits_three_when_snapshots_differ() {
+    let temp = TempDir::new("diff-gate");
+    let from_dir = temp.path.join("from");
+    let from_out = temp.path.join("from-out");
+    run_fixture_triage(&from_dir, &from_out);
+    let to_dir = temp.path.join("to");
+    let to_out = temp.path.join("to-out");
+    run_fixture_triage(&to_dir, &to_out);
+
+    let identical = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        from_dir.to_str().unwrap(),
+        "--fail-on-change",
+    ]);
+    assert_eq!(identical.status.code(), Some(0));
+    assert!(String::from_utf8(identical.stdout)
+        .unwrap()
+        .contains("summary: added=0 removed=0 changed=0 unchanged=6"));
+
+    let store = StateStore::new(&to_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.remove(&106);
+    store.save_snapshot(&snapshot).unwrap();
+
+    let changed = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--fail-on-change",
+    ]);
+    assert_eq!(changed.status.code(), Some(3));
+    assert!(changed.stderr.is_empty());
+    let stdout = String::from_utf8(changed.stdout).unwrap();
+    assert!(
+        stdout.contains("summary: added=0 removed=1 changed=0 unchanged=5"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("- #106 removed"), "{stdout}");
+
+    let changed_json = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--fail-on-change",
+        "--json",
+    ]);
+    assert_eq!(changed_json.status.code(), Some(3));
+    let parsed: Value = serde_json::from_slice(&changed_json.stdout).unwrap();
+    assert_eq!(parsed["removed"], Value::from(1));
+    assert_eq!(parsed["to_issues"], Value::from(5));
+}

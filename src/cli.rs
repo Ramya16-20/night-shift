@@ -142,6 +142,10 @@ pub struct StatsArgs {
     /// Print aggregate statistics as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,
+
+    /// Exit with code 3 after printing output when any issue needs human review.
+    #[arg(long)]
+    pub fail_if_needs_review: bool,
 }
 
 /// Options for the `diff` subcommand.
@@ -158,6 +162,10 @@ pub struct DiffArgs {
     /// Print the comparison as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,
+
+    /// Exit with code 3 after printing output when issues were added, removed, or changed.
+    #[arg(long)]
+    pub fail_on_change: bool,
 }
 
 /// Options for the `doctor` subcommand.
