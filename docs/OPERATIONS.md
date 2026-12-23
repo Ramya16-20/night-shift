@@ -37,6 +37,7 @@ every command below.
 
    ```sh
    night-shift list --state-dir .night-shift
+   night-shift stats --state-dir .night-shift
    night-shift explain 101 --state-dir .night-shift
    ```
 
@@ -162,6 +163,12 @@ read-only `GET <api_base>/rate_limit` connectivity check.
 `explain <NUMBER>` reads only `state.json` and prints the decision, category, confidence,
 verbatim evidence, duplicate suggestions, review reasons, and short content/basis hashes.
 Add `--json` for machine-readable output.
+
+`stats` summarizes saved state offline: total issues, decision counts, category counts in
+fixed order, evidence coverage (`with_evidence`/`without_evidence`), issues with verified
+duplicate suggestions, issues with review reasons, and stored schema/pipeline versions. Add
+`--json` for machine-readable aggregates. Neither `list`, `stats`, nor `explain` modifies
+`state.json` or `log.jsonl`.
 
 ## Troubleshooting
 

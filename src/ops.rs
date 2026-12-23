@@ -1,4 +1,4 @@
-//! Operator commands: `init`, `report`, `list`, `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `report`, `list`, `stats`, `doctor`, `explain`, and `completions`.
 
 use std::fmt::{self, Write as _};
 use std::fs::{self, OpenOptions};
@@ -12,11 +12,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{
     Cli, CompletionsArgs, DecisionFilter, DoctorArgs, ExplainArgs, InitArgs, ListArgs, ReportArgs,
+    StatsArgs,
 };
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
 use crate::intake::github::{fetch_rate_limit, parse_repo, HttpTransport, UreqTransport};
-use crate::model::{Classification, DuplicateSuggestion, Evidence, Issue};
+use crate::model::{Category, Classification, DuplicateSuggestion, Evidence, Issue};
 use crate::report::{
     parse_report_formats, write_reports_with_formats, MorningReport, WrittenReports,
 };
@@ -396,6 +397,175 @@ fn sanitize_inline_title(title: &str) -> String {
         .chars()
         .map(|ch| if ch.is_control() { ' ' } else { ch })
         .collect()
+}
+
+/// One category count row emitted by `night-shift stats`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CategoryCount {
+    /// Stable lowercase category name (`bug`, `enhancement`, `documentation`, `performance`, `unknown`).
+    pub category: &'static str,
+    /// Number of stored issues classified into this category.
+    pub count: usize,
+}
+
+/// Aggregated output payload for `night-shift stats` (text and `--json`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StatsOutput {
+    /// Human-readable source label reconstructed from the stored fingerprint.
+    pub source: String,
+    /// State schema version stored in `state.json`.
+    pub schema_version: u32,
+    /// Pipeline version stored in `state.json`.
+    pub pipeline_version: String,
+    /// Total number of issue records in `state.json`.
+    pub total_issues: usize,
+    /// Count of stored suggested issues.
+    pub suggested: usize,
+    /// Count of stored needs-review issues.
+    pub needs_review: usize,
+    /// Count of stored skipped issues.
+    pub skipped: usize,
+    /// Count of issues with at least one stored evidence citation.
+    pub with_evidence: usize,
+    /// Count of issues with no stored evidence citations.
+    pub without_evidence: usize,
+    /// Count of issues with at least one verified duplicate suggestion.
+    pub with_duplicate_suggestions: usize,
+    /// Count of issues with at least one stored review reason.
+    pub with_review_reasons: usize,
+    /// Category counts in fixed deterministic order.
+    pub categories: Vec<CategoryCount>,
+}
+
+/// Execute `night-shift stats` to summarize stored triage decisions without refetching.
+pub fn run_stats(args: &StatsArgs) -> Result<String, String> {
+    let store = StateStore::new(&args.state_dir);
+    let state_path = store.state_path();
+    let snapshot = store
+        .load_raw_if_exists()
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "no state found at {}; run triage first",
+                state_path.display()
+            )
+        })?;
+
+    if snapshot.schema_version != STATE_SCHEMA_VERSION {
+        return Err(StateError::IncompatibleSchemaVersion {
+            path: state_path,
+            found: snapshot.schema_version,
+            expected: STATE_SCHEMA_VERSION,
+        }
+        .to_string());
+    }
+
+    let mut output = StatsOutput {
+        source: display_source_label(&snapshot.source),
+        schema_version: snapshot.schema_version,
+        pipeline_version: snapshot.pipeline_version.clone(),
+        total_issues: snapshot.issues.len(),
+        suggested: 0,
+        needs_review: 0,
+        skipped: 0,
+        with_evidence: 0,
+        without_evidence: 0,
+        with_duplicate_suggestions: 0,
+        with_review_reasons: 0,
+        categories: vec![
+            CategoryCount {
+                category: Category::Bug.as_str(),
+                count: 0,
+            },
+            CategoryCount {
+                category: Category::Enhancement.as_str(),
+                count: 0,
+            },
+            CategoryCount {
+                category: Category::Documentation.as_str(),
+                count: 0,
+            },
+            CategoryCount {
+                category: Category::Performance.as_str(),
+                count: 0,
+            },
+            CategoryCount {
+                category: Category::Unknown.as_str(),
+                count: 0,
+            },
+        ],
+    };
+
+    for record in snapshot.issues.values() {
+        match record.verified.status {
+            Status::Suggested => output.suggested += 1,
+            Status::NeedsHumanReview => output.needs_review += 1,
+            Status::SkippedClosed => output.skipped += 1,
+        }
+        if record.classification.evidence.is_empty() {
+            output.without_evidence += 1;
+        } else {
+            output.with_evidence += 1;
+        }
+        if !record.verified.duplicates.is_empty() {
+            output.with_duplicate_suggestions += 1;
+        }
+        if !record.verified.reasons.is_empty() {
+            output.with_review_reasons += 1;
+        }
+        let category = record.classification.category.as_str();
+        if let Some(entry) = output
+            .categories
+            .iter_mut()
+            .find(|entry| entry.category == category)
+        {
+            entry.count += 1;
+        }
+    }
+
+    if args.json {
+        let mut json = serde_json::to_string_pretty(&output)
+            .map_err(|err| format!("failed to serialize stats JSON: {err}"))?;
+        json.push('\n');
+        Ok(json)
+    } else {
+        Ok(render_stats_text(&output))
+    }
+}
+
+fn render_stats_text(output: &StatsOutput) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "source: {}", output.source);
+    let _ = writeln!(
+        out,
+        "state: schema_version={} pipeline_version={}",
+        output.schema_version, output.pipeline_version
+    );
+    let _ = writeln!(out, "issues: {}", output.total_issues);
+    let _ = writeln!(
+        out,
+        "decisions: suggested={} needs_review={} skipped={}",
+        output.suggested, output.needs_review, output.skipped
+    );
+    let categories = output
+        .categories
+        .iter()
+        .map(|entry| format!("{}={}", entry.category, entry.count))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let _ = writeln!(out, "categories: {categories}");
+    let _ = writeln!(
+        out,
+        "evidence: with_evidence={} without_evidence={}",
+        output.with_evidence, output.without_evidence
+    );
+    let _ = writeln!(
+        out,
+        "duplicates: with_duplicates={}",
+        output.with_duplicate_suggestions
+    );
+    let _ = writeln!(out, "reviews: with_reasons={}", output.with_review_reasons);
+    out
 }
 
 /// Execute `night-shift doctor`, remaining offline unless `args.online` is set.
