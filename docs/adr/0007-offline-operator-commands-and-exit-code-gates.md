@@ -24,7 +24,7 @@ respect to `state.json` and `log.jsonl`, and never contact GitHub:
   `--search`, `--label`, `--limit`, `--min-confidence`, `--max-confidence`, `--with-evidence`,
   `--without-evidence`, `--with-reasons`, `--without-reasons`, `--min-reasons`, `--max-reasons`, `--with-duplicates`,
   `--without-duplicates`, `--min-duplicates`, `--max-duplicates`), ordering
-  (`--sort number|confidence|duplicates|decision`), and JSON/CSV output while always
+  (`--sort number|confidence|duplicates|decision`, `--reverse`), and JSON/CSV output while always
   reporting full-snapshot decision counts.
 - `stats` summarizes decisions, categories, evidence, duplicates, and review
   reasons; `diff --from <DIR> --to <DIR>` compares two snapshots; `config`

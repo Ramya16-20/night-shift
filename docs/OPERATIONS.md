@@ -226,7 +226,8 @@ mutually exclusive; `--without-duplicates` also conflicts with `--min-duplicates
 `--min-duplicates <N>` (at least N verified duplicate suggestions) and
 `--max-duplicates <N>` (at most N verified duplicate suggestions, `>= 1`; combine with
 `--min-duplicates` for a closed range, where an inverted range yields an empty list),
-`--sort number|confidence|duplicates|decision`, and
+`--sort number|confidence|duplicates|decision`, `--reverse` (flip the sorted row order
+before `--limit`), and
 `--limit` to narrow or prioritize rows while keeping full-snapshot decision counts in the
 header. `--sort confidence` lists highest-confidence issues first, `--sort duplicates`
 lists issues with the most verified duplicate suggestions first, and `--sort decision`
