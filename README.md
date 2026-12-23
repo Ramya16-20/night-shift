@@ -8,7 +8,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`216` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760) (commit `2373dea`, 214-test tree; earlier 212-test run `51314263744`, 211-test run `51311837792`, 203-test run `51299979784`, and 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
+> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`218` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760) (commit `2373dea`, 214-test tree; earlier 212-test run `51314263744`, 211-test run `51311837792`, 203-test run `51299979784`, and 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 
@@ -241,7 +241,7 @@ Offline integrity check of `<state-dir>/state.json`: validates schema version, c
 
 ### `night-shift history [OPTIONS]`
 
-Offline summary of `<state-dir>/log.jsonl`: parses every event line, reports total event counts by event type in lexicographic order, and prints the most-recent events newest-first (default `20`). `--event`, `--since <RFC3339>`, `--until <RFC3339>`, and `--search <TEXT>` filter only the recent event list (comma-separated or repeated events; timestamp bounds are inclusive; search is case-insensitive over rendered summaries) while `total_events` and `counts` still describe the full log. `--fail-on-event` (comma-separated or repeated) is a CI gate: it checks the full log for any matching event type and exits `3` after printing normal output when one is present, independent of `--event`/`--since`/`--until`/`--search`/`--limit`. Text summaries sanitize control characters from free-form fields (`source`, `reason`, `message`). Never modifies state or logs; missing logs or malformed lines fail with exit `1` and include the 1-based line number.
+Offline summary of `<state-dir>/log.jsonl`: parses every event line, reports total event counts by event type in lexicographic order, and prints the most-recent events newest-first (default `20`). `--event`, `--since <RFC3339>`, `--until <RFC3339>`, `--search <TEXT>`, and `--issue <N>` filter only the recent event list (comma-separated or repeated events; timestamp bounds are inclusive; search is case-insensitive over rendered summaries; issue filters to `issue_processed`/`checkpoint_saved` events for that number) while `total_events` and `counts` still describe the full log. `--fail-on-event` (comma-separated or repeated) is a CI gate: it checks the full log for any matching event type and exits `3` after printing normal output when one is present, independent of `--event`/`--since`/`--until`/`--search`/`--issue`/`--limit`. Text summaries sanitize control characters from free-form fields (`source`, `reason`, `message`). Never modifies state or logs; missing logs or malformed lines fail with exit `1` and include the 1-based line number.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -251,6 +251,7 @@ Offline summary of `<state-dir>/log.jsonl`: parses every event line, reports tot
 | `--since <RFC3339>` | none | Only include events at or after this RFC3339 timestamp in the recent list; `total_events`/`counts` remain full-log. |
 | `--until <RFC3339>` | none | Only include events at or before this RFC3339 timestamp in the recent list; combinable with `--since` for an inclusive time window. |
 | `--search <TEXT>` | none | Only include events whose rendered summary contains this text (case-insensitive); `total_events`/`counts` remain full-log. |
+| `--issue <N>` | none | Only include recent events tied to this issue number (`issue_processed`/`checkpoint_saved`); `total_events`/`counts` remain full-log. |
 | `--fail-on-event <EVENT>` | none | CI gate: exit `3` after printing output when any matching event type occurs anywhere in the log; comma-separated or repeated. |
 | `--json` | off | Emit total, counts, log path, and recent events as pretty-printed JSON. |
 
@@ -423,10 +424,10 @@ The same offline verification gates as the CI `check` job run via `bash scripts/
 (Linux/macOS/Git Bash) or `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1`
 (Windows PowerShell).
 
-The local offline suite passes **216 tests** (`0` failed, `0` ignored):
+The local offline suite passes **218 tests** (`0` failed, `0` ignored):
 
-- Unit tests (`src/` / `lib`): **87**
-- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (43), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
+- Unit tests (`src/` / `lib`): **88**
+- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (44), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
 
 CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-privilege (`contents: read`) checks across `ubuntu-latest`, `windows-latest`, and `macos-latest`: formatting/clippy/doc/test (`check`), OS matrix tests (`test-matrix`), Rust `1.88.0` MSRV (`msrv`), `cargo-llvm-cov` LCOV artifact (`coverage`), and `cargo-deny` (`deny` reading [`deny.toml`](deny.toml)). Tag-triggered release builds with SHA-256 checksums are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml); the `v0.2.0` tag run published `night-shift-0.2.0-*` archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, plus `SHA256SUMS-*.txt` files, in the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0). All CI jobs and the release publish job completed successfully on GitHub Actions on 2026-12-23. See [`docs/CI_CD.md`](docs/CI_CD.md) for full details, [`docs/QUALITY.md`](docs/QUALITY.md) and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) for `0.2.0` checks and captured evidence, and [`docs/DEMOS.md`](docs/DEMOS.md) for historical `0.1.0` demo transcripts.
 
@@ -475,7 +476,7 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-pr
 ├── fixtures/issues.json     # Offline 6-issue demo fixture
 ├── scripts/                 # Cross-platform local verification (check.sh, check.ps1)
 ├── src/                     # Library, CLI, pipeline, classifiers, state, reports, ops
-└── tests/                   # 14 integration test suites (101 tests + 75 lib unit tests) + snapshots/
+└── tests/                   # 14 integration test suites (130 tests + 88 lib unit tests) + snapshots/
 ```
 
 ## Documentation index

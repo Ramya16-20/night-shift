@@ -2629,6 +2629,152 @@ fn history_filters_recent_events_by_type_with_limits_and_full_counts() {
 }
 
 #[test]
+fn history_filters_recent_events_by_issue_number() {
+    let temp = TempDir::new("history-issue");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let issue = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--issue",
+        "103",
+        "--json",
+    ]);
+    assert_eq!(
+        issue.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&issue.stderr)
+    );
+    let issue_json: Value = serde_json::from_slice(&issue.stdout).unwrap();
+    // Full-log totals and counts remain unchanged by the recent-list filter.
+    assert_eq!(issue_json["total_events"], Value::from(14));
+    let counts = issue_json["counts"].as_array().unwrap();
+    assert_eq!(counts.len(), 4);
+    let checkpoint_count = counts
+        .iter()
+        .find(|entry| entry["event"] == "checkpoint_saved")
+        .unwrap();
+    assert_eq!(checkpoint_count["count"], Value::from(6));
+    let processed_count = counts
+        .iter()
+        .find(|entry| entry["event"] == "issue_processed")
+        .unwrap();
+    assert_eq!(processed_count["count"], Value::from(6));
+
+    let events = issue_json["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2, "{issue_json}");
+    assert_eq!(events[0]["event"], Value::from("checkpoint_saved"));
+    assert!(events[0]["summary"]
+        .as_str()
+        .unwrap()
+        .contains("number=#103"));
+    assert_eq!(events[1]["event"], Value::from("issue_processed"));
+    assert!(events[1]["summary"]
+        .as_str()
+        .unwrap()
+        .contains("number=#103"));
+
+    // --issue combines with event and summary search filters.
+    let checkpoint = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--issue",
+        "103",
+        "--event",
+        "checkpoint_saved",
+        "--search",
+        "total_records",
+        "--json",
+    ]);
+    assert_eq!(checkpoint.status.code(), Some(0));
+    let checkpoint_json: Value = serde_json::from_slice(&checkpoint.stdout).unwrap();
+    assert_eq!(checkpoint_json["total_events"], Value::from(14));
+    let checkpoint_events = checkpoint_json["events"].as_array().unwrap();
+    assert_eq!(checkpoint_events.len(), 1);
+    assert_eq!(
+        checkpoint_events[0]["event"],
+        Value::from("checkpoint_saved")
+    );
+
+    let none = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--issue",
+        "999",
+        "--json",
+    ]);
+    assert_eq!(none.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert_eq!(none_json["total_events"], Value::from(14));
+    assert_eq!(none_json["events"], serde_json::json!([]));
+
+    // Non-issue events such as run_completed never match an --issue filter.
+    let non_issue = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--issue",
+        "103",
+        "--search",
+        "run_completed",
+        "--json",
+    ]);
+    assert_eq!(non_issue.status.code(), Some(0));
+    let non_issue_json: Value = serde_json::from_slice(&non_issue.stdout).unwrap();
+    assert_eq!(non_issue_json["events"], serde_json::json!([]));
+
+    // The gate still inspects the full log even when --issue filters the recent list.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--issue",
+        "103",
+        "--fail-on-event",
+        "run_completed",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 14"), "{gated_text}");
+    assert!(gated_text.contains("recent (2):"), "{gated_text}");
+    assert!(
+        gated_text.contains("issue_processed number=#103"),
+        "{gated_text}"
+    );
+    assert!(
+        gated_text.contains("checkpoint_saved number=#103"),
+        "{gated_text}"
+    );
+    let recent_section = gated_text.split("recent (2):").nth(1).unwrap();
+    assert!(!recent_section.contains("run_completed"), "{gated_text}");
+
+    for bad in ["0", "-1", "abc"] {
+        let invalid = run_cli(&[
+            "history",
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--issue",
+            bad,
+        ]);
+        assert_eq!(invalid.status.code(), Some(2), "input {bad} should fail");
+        assert!(invalid.stdout.is_empty());
+    }
+
+    assert_eq!(
+        fs::read(state_dir.join(LOG_FILE)).unwrap(),
+        log_before,
+        "history must not modify the log"
+    );
+}
+
+#[test]
 fn history_searches_recent_summary_text_case_insensitively() {
     let temp = TempDir::new("history-search");
     let state_dir = temp.path.join("state");
