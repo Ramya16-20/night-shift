@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#40)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#43)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#40 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#43 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **197 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **198 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 30 | 0 | 0 |
+| `tests/ops.rs` | 31 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **197** | **0** | **0** |
+| **Total** | **198** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -106,6 +106,22 @@ number,decision,category,confidence,duplicate_count,title
 source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
 issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
 #102   suggested    bug           0.83  dup=1  App crashes saving report with Overdue filter
+```
+
+`list --sort confidence --limit 2` (exit `0`, sorted before limiting) and
+`list --sort duplicates --limit 2 --csv` (exit `0`):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)
+#103   suggested    enhancement   0.84  dup=0  Add CSV export for the morning report
+#101   suggested    bug           0.83  dup=0  Crash when saving a filtered report
+```
+
+```csv
+number,decision,category,confidence,duplicate_count,title
+102,suggested,bug,0.83,1,App crashes saving report with Overdue filter
+101,suggested,bug,0.83,0,Crash when saving a filtered report
 ```
 
 `config` (exit `0`; default configuration shown as TOML, never touching state/logs):

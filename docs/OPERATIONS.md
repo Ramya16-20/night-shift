@@ -189,8 +189,11 @@ does not create the directory or rewrite files, and exits `3` when any file is m
 different (exit `0` when all match).
 
 `list` prints stored decisions sorted by issue number; combine `--decision`, `--category`,
-`--min-confidence`, `--with-duplicates`, and `--limit` to narrow rows while keeping
-full-snapshot decision counts in the header.
+`--min-confidence`, `--with-duplicates`, `--sort number|confidence|duplicates`, and
+`--limit` to narrow or prioritize rows while keeping full-snapshot decision counts in the
+header. `--sort confidence` lists highest-confidence issues first and `--sort duplicates`
+lists issues with the most verified duplicate suggestions first, both tie-breaking by
+issue number and applying `--limit` after sorting.
 `--csv` exports the filtered rows with header `number,decision,category,confidence,duplicate_count,title`
 and neutralizes text cells starting with `=`, `+`, `-`, or `@` via a leading apostrophe.
 
