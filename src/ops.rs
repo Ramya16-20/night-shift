@@ -521,6 +521,9 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         if record.verified.duplicates.len() < min_duplicates {
             continue;
         }
+        if args.without_duplicates && !record.verified.duplicates.is_empty() {
+            continue;
+        }
         if args.with_evidence && record.classification.evidence.is_empty() {
             continue;
         }

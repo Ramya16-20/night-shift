@@ -174,8 +174,12 @@ pub struct ListArgs {
     pub without_reasons: bool,
 
     /// Only list issues with at least one verified duplicate suggestion.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "without_duplicates")]
     pub with_duplicates: bool,
+
+    /// Only list issues with no verified duplicate suggestions.
+    #[arg(long, conflicts_with_all = ["with_duplicates", "min_duplicates"])]
+    pub without_duplicates: bool,
 
     /// Only list issues with at least this many verified duplicate suggestions (>= 1).
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
@@ -862,6 +866,15 @@ mod tests {
         assert!(!without_reasons_args.with_reasons);
         assert!(without_reasons_args.without_reasons);
 
+        let without_duplicates =
+            Cli::try_parse_from(["night-shift", "list", "--without-duplicates"])
+                .expect("valid duplicate absence filter");
+        let Some(Command::List(without_duplicates_args)) = without_duplicates.command else {
+            panic!("expected list command");
+        };
+        assert!(!without_duplicates_args.with_duplicates);
+        assert!(without_duplicates_args.without_duplicates);
+
         let default = Cli::try_parse_from(["night-shift", "list"]).expect("default list args");
         let Some(Command::List(default_args)) = default.command else {
             panic!("expected list command");
@@ -878,6 +891,7 @@ mod tests {
         assert!(!default_args.with_reasons);
         assert!(!default_args.without_reasons);
         assert!(!default_args.with_duplicates);
+        assert!(!default_args.without_duplicates);
         assert!(!default_args.json);
         assert!(!default_args.csv);
 
@@ -908,6 +922,39 @@ mod tests {
             reasons_conflict.to_string().contains("--with-reasons")
                 || reasons_conflict.to_string().contains("--without-reasons"),
             "{reasons_conflict}"
+        );
+
+        let duplicate_conflict = Cli::try_parse_from([
+            "night-shift",
+            "list",
+            "--with-duplicates",
+            "--without-duplicates",
+        ])
+        .expect_err("--with-duplicates and --without-duplicates conflict");
+        assert!(
+            duplicate_conflict.to_string().contains("--with-duplicates")
+                || duplicate_conflict
+                    .to_string()
+                    .contains("--without-duplicates"),
+            "{duplicate_conflict}"
+        );
+
+        let duplicate_threshold_conflict = Cli::try_parse_from([
+            "night-shift",
+            "list",
+            "--without-duplicates",
+            "--min-duplicates",
+            "1",
+        ])
+        .expect_err("--without-duplicates and --min-duplicates conflict");
+        assert!(
+            duplicate_threshold_conflict
+                .to_string()
+                .contains("--without-duplicates")
+                || duplicate_threshold_conflict
+                    .to_string()
+                    .contains("--min-duplicates"),
+            "{duplicate_threshold_conflict}"
         );
 
         for bad in [
