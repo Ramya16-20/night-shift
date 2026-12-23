@@ -29,7 +29,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 | Report formats | Deterministic `report.md` and `report.json` by default, plus optional `report.csv` (formula-injection protected) and self-contained `report.html` dashboard. |
 | Checkpoints & resume | Atomic `state.json` (temp + `sync_all` + rename), append-only `log.jsonl`, `content_hash`/`basis_hash` invalidation, and config-fingerprinted `pipeline_version`. |
 | Watch / overnight mode | Repeated polling (`--watch`, `--interval`, `--duration`, `--cycles`) with cursor/ETag reuse and bounded rate-limit retry/backoff. |
-| Operator commands | `init` (starter config), `report` (offline report regeneration), `list` (stored decisions), `stats` (stored decision/category aggregates), `diff` (compare two state snapshots), `config` (print effective configuration), `verify-state` (checkpoint integrity check), `doctor` (offline checks + optional `--online`), `explain <NUMBER>`, and `completions <SHELL>`. |
+| Operator commands | `init` (starter config), `report` (offline report regeneration), `list` (stored decisions), `stats` (stored decision/category aggregates), `diff` (compare two state snapshots), `config` (print effective configuration), `verify-state` (checkpoint integrity check), `history` (run-log summary), `doctor` (offline checks + optional `--online`), `explain <NUMBER>`, and `completions <SHELL>`. |
 | Validated config | Optional `night-shift.toml` / `--config <PATH>` with `deny_unknown_fields` and precedence `CLI > config > defaults`. |
 | Hardening | `#![forbid(unsafe_code)]`, strict origin-restricted auth headers, `RedirectAuthHeaders::Never`, no secrets in logs or reports. |
 
@@ -122,6 +122,7 @@ cargo run -- stats --state-dir .night-shift
 cargo run -- diff --from .night-shift-old --to .night-shift
 cargo run -- config --json
 cargo run -- verify-state --state-dir .night-shift
+cargo run -- history --state-dir .night-shift --limit 10
 cargo run -- explain 101 --state-dir .night-shift
 cargo run -- completions powershell
 ```
@@ -224,6 +225,16 @@ Offline integrity check of `<state-dir>/state.json`: validates schema version, c
 | --- | --- | --- |
 | `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
 | `--json` | off | Emit the verification report (validity, counts, and errors) as pretty-printed JSON. |
+
+### `night-shift history [OPTIONS]`
+
+Offline summary of `<state-dir>/log.jsonl`: parses every event line, reports total event counts by event type in lexicographic order, and prints the most-recent events newest-first (default `20`). Text summaries sanitize control characters from free-form fields (`source`, `reason`, `message`). Never modifies state or logs; missing logs or malformed lines fail with exit `1` and include the 1-based line number.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--state-dir <DIR>` | `.night-shift` | Directory containing `log.jsonl`. |
+| `--limit <N>` | `20` | Maximum number of most-recent events to print (`>= 1`). |
+| `--json` | off | Emit total, counts, log path, and recent events as pretty-printed JSON. |
 
 ### `night-shift doctor [OPTIONS]`
 
