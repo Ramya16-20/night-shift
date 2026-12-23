@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Night Shift (`night-shift`).
 
 - **Rust toolchain** with `rustfmt` and `clippy`:
   - **Tested locally with:** Rust `1.100.1` (`rustc`, `cargo`, `clippy`, `rustfmt`)
-  - **Declared MSRV:** `1.85` (in `Cargo.toml`, matching dependency requirements; not locally tested on `1.85`)
+  - **Declared MSRV:** `1.88` (in `Cargo.toml`, matching dependency requirements; not locally tested on `1.88`)
 - On Windows (PowerShell), if Cargo is not on `PATH`:
 
 ```powershell
@@ -19,27 +19,36 @@ Run these before opening a pull request. All commands must exit with code `0`:
 
 ```sh
 # Build
-cargo build
+cargo build --locked
 
 # Offline test suite (never hits the network)
-cargo test
+cargo test --locked
 
 # Formatting
 cargo fmt --check
 
 # Lints (warnings are errors)
-cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --locked -- -D warnings
 
 # Documentation (warnings are errors)
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 ```
 
 In Windows PowerShell, set `RUSTDOCFLAGS` before running `cargo doc`:
 
 ```powershell
 $env:RUSTDOCFLAGS = "-D warnings"
-cargo doc --no-deps
+cargo doc --no-deps --locked
 ```
+
+Optional CI equivalents (if the corresponding tools are installed locally):
+
+```sh
+cargo deny check
+cargo llvm-cov --workspace --all-targets --locked --lcov --output-path lcov.info
+```
+
+See [`docs/CI_CD.md`](docs/CI_CD.md) for the full CI job matrix, `deny.toml` policy, and release tagging procedure.
 
 Run `cargo fmt` to apply formatting rules defined in `rustfmt.toml`.
 
