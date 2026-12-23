@@ -34,6 +34,9 @@ pub const MIN_MAX_SUGGESTIONS: usize = 1;
 /// Maximum allowed value for `duplicates.max_suggestions`.
 pub const MAX_MAX_SUGGESTIONS: usize = 100;
 
+/// Maximum allowed value for `performance.jobs` and `--jobs`.
+pub const MAX_JOBS: usize = 64;
+
 /// Number of hex characters included from the SHA-256 config fingerprint.
 const FINGERPRINT_HEX_LEN: usize = 16;
 
@@ -49,6 +52,38 @@ pub struct Config {
     pub github: GitHubConfig,
     /// Report output format selection.
     pub report: ReportConfig,
+    /// Performance and concurrency settings.
+    pub performance: PerformanceConfig,
+}
+
+/// Configuration for optional parallel classification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PerformanceConfig {
+    /// Worker thread count for classification (`1` = sequential, `0` = auto up to `64`).
+    pub jobs: usize,
+}
+
+impl Default for PerformanceConfig {
+    fn default() -> Self {
+        Self { jobs: 1 }
+    }
+}
+
+/// Resolve a configured `jobs` value (`0..=64`) to a concrete worker count (`1..=64`).
+///
+/// `0` selects `std::thread::available_parallelism()`, falling back to `1` and
+/// capping at [`MAX_JOBS`]. Values above [`MAX_JOBS`] are clamped.
+pub fn resolve_jobs(configured: usize) -> usize {
+    let capped = configured.min(MAX_JOBS);
+    if capped == 0 {
+        std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(1)
+            .clamp(1, MAX_JOBS)
+    } else {
+        capped
+    }
 }
 
 /// Configuration for generated morning report formats.
@@ -275,6 +310,13 @@ impl Config {
             return Err(fail(format!("report.formats is invalid: {err}")));
         }
 
+        if self.performance.jobs > MAX_JOBS {
+            return Err(fail(format!(
+                "performance.jobs must be between 0 and {MAX_JOBS}, got {}",
+                self.performance.jobs
+            )));
+        }
+
         Ok(())
     }
 
@@ -474,12 +516,47 @@ mod tests {
         assert_eq!(cfg.github.api_base, "https://api.github.com");
         assert_eq!(cfg.github.token_env, "GITHUB_TOKEN");
         assert_eq!(cfg.report.formats, vec!["markdown", "json"]);
+        assert_eq!(cfg.performance.jobs, 1);
         assert_eq!(
             cfg.report.resolved_formats().unwrap(),
             vec![ReportFormat::Markdown, ReportFormat::Json]
         );
         assert!(cfg.has_default_triage_settings());
         assert_eq!(cfg.pipeline_version(), PIPELINE_VERSION);
+    }
+
+    #[test]
+    fn performance_config_validates_bounds_unknown_keys_and_preserves_pipeline_version() {
+        let temp = TempDir::new("performance-jobs");
+
+        let ok_auto = temp.path.join("auto.toml");
+        fs::write(&ok_auto, "[performance]\njobs = 0\n").unwrap();
+        let loaded = Config::load_from_dir(&temp.path, Some(Path::new("auto.toml"))).unwrap();
+        assert_eq!(loaded.performance.jobs, 0);
+        assert!((1..=MAX_JOBS).contains(&resolve_jobs(loaded.performance.jobs)));
+        assert!(loaded.has_default_triage_settings());
+        assert_eq!(loaded.pipeline_version(), PIPELINE_VERSION);
+
+        let ok_max = temp.path.join("max.toml");
+        fs::write(&ok_max, "[performance]\njobs = 64\n").unwrap();
+        let loaded = Config::load_from_dir(&temp.path, Some(Path::new("max.toml"))).unwrap();
+        assert_eq!(loaded.performance.jobs, 64);
+        assert_eq!(resolve_jobs(64), 64);
+
+        let too_high = temp.path.join("too-high.toml");
+        fs::write(&too_high, "[performance]\njobs = 65\n").unwrap();
+        let err = Config::load_from_dir(&temp.path, Some(Path::new("too-high.toml"))).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("too-high.toml"), "{msg}");
+        assert!(msg.contains("performance.jobs"), "{msg}");
+        assert!(msg.contains("64"), "{msg}");
+
+        let unknown = temp.path.join("unknown-perf.toml");
+        fs::write(&unknown, "[performance]\nthreads = 2\n").unwrap();
+        let err =
+            Config::load_from_dir(&temp.path, Some(Path::new("unknown-perf.toml"))).unwrap_err();
+        assert!(matches!(err, ConfigError::Parse { .. }));
+        assert!(err.to_string().contains("unknown-perf.toml"));
     }
 
     #[test]

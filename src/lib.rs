@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::classify::{Classifier, RuleClassifier};
 use crate::cli::{Cli, Command, TriageArgs, DEFAULT_FIXTURE_PATH};
-use crate::config::Config;
+use crate::config::{resolve_jobs, Config};
 use crate::duplicates::suggest_duplicates;
 use crate::error::{ReportError, TriageError};
 use crate::intake::fixture::FixtureSource;
@@ -49,8 +49,9 @@ use crate::intake::IssueSource;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
 use crate::ops::{run_completions, run_doctor, run_explain};
 use crate::pipeline::{
-    run_pipeline_with_policy, run_watch_with_policy, stage_intake, PipelineConfig, PipelineOutcome,
-    PipelinePolicy, WatchConfig, WatchOutcome, INTERRUPT_EXIT_CODE,
+    run_pipeline_with_policy_parallel, run_watch_with_policy_parallel, stage_intake,
+    PipelineConfig, PipelineOutcome, PipelinePolicy, WatchConfig, WatchOutcome,
+    INTERRUPT_EXIT_CODE,
 };
 use crate::report::{parse_report_formats, WrittenReports, ALL_REPORT_FORMATS};
 use crate::state::{fixture_source_fingerprint, github_source_fingerprint_with_base};
@@ -244,6 +245,7 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
     let app_config = Config::load(args.config.as_deref())?;
     let classifier = RuleClassifier::from_config(&app_config.classifier);
     let mut policy = PipelinePolicy::from_config(&app_config);
+    policy.jobs = resolve_jobs(args.jobs.unwrap_or(app_config.performance.jobs));
     if let Some(cli_formats) = &args.format {
         policy.report_formats = parse_report_formats(cli_formats)
             .map_err(|message| ReportError::InvalidFormat { message })?;
@@ -291,7 +293,7 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
 
     if args.watch {
         let watch = WatchConfig::new(args.interval, args.duration, args.cycles);
-        return match run_watch_with_policy(
+        return match run_watch_with_policy_parallel(
             &config,
             source.as_ref(),
             &request,
@@ -343,7 +345,7 @@ fn execute_triage(args: &TriageArgs) -> Result<TriageRun, TriageError> {
     }
 
     let fetch_result = stage_intake(source.as_ref(), &request)?;
-    match run_pipeline_with_policy(&config, &fetch_result, &classifier, &policy)? {
+    match run_pipeline_with_policy_parallel(&config, &fetch_result, &classifier, &policy)? {
         PipelineOutcome::Completed {
             stats,
             report,

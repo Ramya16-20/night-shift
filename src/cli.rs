@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
+use crate::config::MAX_JOBS;
+
 /// Default fixture path when neither `--fixture` nor `--repo` is provided.
 pub const DEFAULT_FIXTURE_PATH: &str = "fixtures/issues.json";
 /// Default directory for durable runtime state (`state.json`, `log.jsonl`).
@@ -150,6 +152,10 @@ pub struct TriageArgs {
     /// Optional maximum number of iterations for `--watch` mode (must be >= 1).
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub cycles: Option<usize>,
+
+    /// Number of classification worker threads (default 1; 0 = auto, max 64).
+    #[arg(long, value_name = "N", value_parser = parse_jobs)]
+    pub jobs: Option<usize>,
 }
 
 /// Parse a positive duration string accepting `ms`, `s`, `m`, `h`, or plain seconds.
@@ -221,6 +227,20 @@ pub fn parse_nonzero_usize(input: &str) -> Result<usize, String> {
     Ok(value)
 }
 
+/// Parse a worker thread count in `0..=64` (used for `--jobs`).
+pub fn parse_jobs(input: &str) -> Result<usize, String> {
+    let value: usize = input
+        .trim()
+        .parse()
+        .map_err(|_| format!("invalid jobs value '{input}': expected integer in 0..={MAX_JOBS}"))?;
+    if value > MAX_JOBS {
+        return Err(format!(
+            "invalid jobs value '{value}': must be between 0 and {MAX_JOBS}"
+        ));
+    }
+    Ok(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +292,17 @@ mod tests {
                 parse_nonzero_usize(bad).is_err(),
                 "expected '{bad}' to fail"
             );
+        }
+    }
+
+    #[test]
+    fn parse_jobs_accepts_zero_through_64_and_rejects_out_of_range() {
+        assert_eq!(parse_jobs("0").unwrap(), 0);
+        assert_eq!(parse_jobs("1").unwrap(), 1);
+        assert_eq!(parse_jobs("4").unwrap(), 4);
+        assert_eq!(parse_jobs("64").unwrap(), 64);
+        for bad in ["65", "100", "-1", "", "abc", "1.5"] {
+            assert!(parse_jobs(bad).is_err(), "expected '{bad}' to fail");
         }
     }
 }
