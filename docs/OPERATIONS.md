@@ -165,6 +165,9 @@ read-only `GET <api_base>/rate_limit` connectivity check.
 verbatim evidence, duplicate suggestions, review reasons, and short content/basis hashes.
 Add `--json` for machine-readable output.
 
+`list` prints stored decisions sorted by issue number; combine `--decision`, `--category`,
+and `--limit` to narrow rows while keeping full-snapshot decision counts in the header.
+
 `stats` summarizes saved state offline: total issues, decision counts, category counts in
 fixed order, evidence coverage (`with_evidence`/`without_evidence`), issues with verified
 duplicate suggestions, issues with review reasons, and stored schema/pipeline versions. Add
