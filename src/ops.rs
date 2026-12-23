@@ -164,6 +164,13 @@ impl DoctorReport {
         Self { ok, checks }
     }
 
+    /// `true` when any check emitted a non-fatal warning.
+    pub fn has_warnings(&self) -> bool {
+        self.checks
+            .iter()
+            .any(|check| check.status == CheckStatus::Warn)
+    }
+
     /// Render deterministic human-readable status lines (`[ok]`, `[warn]`, `[fail]`).
     pub fn render_text(&self) -> String {
         let mut out = String::new();
@@ -2609,6 +2616,7 @@ mod tests {
             DoctorCheck::new("state", CheckStatus::Warn, "path\r\nnext\tcol"),
         ]);
         assert!(report.ok);
+        assert!(report.has_warnings());
 
         let text = report.render_text();
         assert!(

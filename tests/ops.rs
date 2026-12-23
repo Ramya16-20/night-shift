@@ -1745,6 +1745,100 @@ fn doctor_offline_missing_state_dir_warns_without_creating_it_and_hides_token() 
 }
 
 #[test]
+fn doctor_fail_on_warn_gate_exits_three_only_for_warnings() {
+    let temp = TempDir::new("doctor-gate");
+    let missing_state = temp.path.join("missing-state");
+
+    let warned = run_cli(&[
+        "doctor",
+        "--state-dir",
+        missing_state.to_str().unwrap(),
+        "--fail-on-warn",
+    ]);
+    assert_eq!(
+        warned.status.code(),
+        Some(3),
+        "stderr: {}",
+        String::from_utf8_lossy(&warned.stderr)
+    );
+    assert!(warned.stderr.is_empty());
+    let warned_text = String::from_utf8(warned.stdout).unwrap();
+    assert!(warned_text.contains("[warn] state_dir:"), "{warned_text}");
+    assert!(!missing_state.exists(), "doctor must not create state dir");
+
+    let warned_json = run_cli(&[
+        "doctor",
+        "--state-dir",
+        missing_state.to_str().unwrap(),
+        "--fail-on-warn",
+        "--json",
+    ]);
+    assert_eq!(warned_json.status.code(), Some(3));
+    let parsed: Value = serde_json::from_slice(&warned_json.stdout).unwrap();
+    assert_eq!(parsed["ok"], Value::Bool(true));
+    assert!(parsed["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|check| check["status"] == "warn"));
+
+    // Without the gate flag, warnings still exit 0.
+    let plain = run_cli(&["doctor", "--state-dir", missing_state.to_str().unwrap()]);
+    assert_eq!(plain.status.code(), Some(0));
+
+    // All-ok checks pass the gate after a successful triage run.
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let env_name = "NIGHT_SHIFT_TEST_DOCTOR_GATE_TOKEN";
+    let ok_cfg_path = temp.path.join("ok.toml");
+    fs::write(
+        &ok_cfg_path,
+        format!("[github]\ntoken_env = \"{env_name}\"\n"),
+    )
+    .unwrap();
+    let ok = cli_cmd()
+        .args([
+            "doctor",
+            "--config",
+            ok_cfg_path.to_str().unwrap(),
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--fixture",
+            fixture_path().to_str().unwrap(),
+            "--fail-on-warn",
+        ])
+        .env(env_name, "gate-test-secret")
+        .output()
+        .expect("doctor runs");
+    assert_eq!(
+        ok.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&ok.stdout),
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let ok_text = String::from_utf8(ok.stdout).unwrap();
+    assert!(!ok_text.contains("[warn]"), "{ok_text}");
+    assert!(!ok_text.contains("[fail]"), "{ok_text}");
+
+    // Fatal failures keep exit code 1 even when --fail-on-warn is also set.
+    let bad_config = temp.path.join("bad.toml");
+    fs::write(&bad_config, "not = [valid").unwrap();
+    let failed = run_cli(&[
+        "doctor",
+        "--config",
+        bad_config.to_str().unwrap(),
+        "--state-dir",
+        missing_state.to_str().unwrap(),
+        "--fail-on-warn",
+    ]);
+    assert_eq!(failed.status.code(), Some(1));
+    let failed_text = String::from_utf8(failed.stdout).unwrap();
+    assert!(failed_text.contains("[fail] config:"), "{failed_text}");
+}
+
+#[test]
 fn doctor_validates_state_source_and_log_after_triage() {
     let temp = TempDir::new("doctor-valid-state");
     let state_dir = temp.path.join("state");

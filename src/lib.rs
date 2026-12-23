@@ -379,10 +379,12 @@ where
             } else {
                 print!("{}", report.render_text());
             }
-            if report.ok {
-                ExitCode::SUCCESS
-            } else {
+            if !report.ok {
                 ExitCode::from(1)
+            } else if doctor_args.fail_on_warn && report.has_warnings() {
+                ExitCode::from(GATE_EXIT_CODE)
+            } else {
+                ExitCode::SUCCESS
             }
         }
         Some(Command::Explain(explain_args)) => match run_explain(&explain_args) {

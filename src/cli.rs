@@ -368,6 +368,10 @@ pub struct DoctorArgs {
     /// Print results as a single JSON object.
     #[arg(long)]
     pub json: bool,
+
+    /// Exit with code 3 after printing output when any check emits a warning.
+    #[arg(long)]
+    pub fail_on_warn: bool,
 }
 
 /// Options for the `explain` subcommand.
@@ -933,6 +937,7 @@ mod tests {
             "--fixture",
             "/tmp/issues.json",
             "--online",
+            "--fail-on-warn",
             "--json",
         ])
         .expect("valid doctor args");
@@ -944,7 +949,17 @@ mod tests {
         assert_eq!(args.fixture, Some(PathBuf::from("/tmp/issues.json")));
         assert_eq!(args.repo, None);
         assert!(args.online);
+        assert!(args.fail_on_warn);
         assert!(args.json);
+
+        let default_doctor =
+            Cli::try_parse_from(["night-shift", "doctor"]).expect("default doctor args");
+        let Some(Command::Doctor(default_args)) = default_doctor.command else {
+            panic!("expected doctor command");
+        };
+        assert!(!default_args.fail_on_warn);
+        assert!(!default_args.online);
+        assert!(!default_args.json);
 
         let conflict = Cli::try_parse_from([
             "night-shift",
