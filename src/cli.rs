@@ -192,6 +192,10 @@ pub struct StatsArgs {
     /// Exit with code 3 after printing output when any issue needs human review.
     #[arg(long)]
     pub fail_if_needs_review: bool,
+
+    /// Exit with code 3 after printing output when state contains zero issues.
+    #[arg(long)]
+    pub fail_if_empty: bool,
 }
 
 /// Change kind filter for `night-shift diff --change`.

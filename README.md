@@ -201,6 +201,7 @@ Offline aggregate view of `<state-dir>/state.json`: total issues, decision count
 | `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
 | `--json` | off | Emit counts, categories, source, schema/pipeline versions as pretty-printed JSON. |
 | `--fail-if-needs-review` | off | Print normal output, then exit with code `3` when any issue has `needs_review` status. |
+| `--fail-if-empty` | off | Print normal output, then exit with code `3` when the snapshot contains zero issues. |
 
 ### `night-shift diff [OPTIONS]`
 

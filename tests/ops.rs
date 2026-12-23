@@ -2610,7 +2610,7 @@ fn config_show_prints_effective_toml_and_json_and_rejects_invalid() {
 }
 
 #[test]
-fn stats_gate_exits_three_only_when_review_is_needed() {
+fn stats_gates_exit_three_for_review_or_empty_state() {
     let temp = TempDir::new("stats-gate");
     let state_dir = temp.path.join("state");
     let out_dir = temp.path.join("out");
@@ -2641,6 +2641,16 @@ fn stats_gate_exits_three_only_when_review_is_needed() {
     let parsed: Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(parsed["needs_review"], Value::from(1));
 
+    // A non-empty snapshot passes --fail-if-empty even when review is needed.
+    let non_empty = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-if-empty",
+    ]);
+    assert_eq!(non_empty.status.code(), Some(0));
+    assert!(non_empty.stderr.is_empty());
+
     let clean_dir = temp.path.join("clean");
     let clean = StateSnapshot::new("fixture:clean.json");
     StateStore::new(&clean_dir).save_snapshot(&clean).unwrap();
@@ -2656,6 +2666,43 @@ fn stats_gate_exits_three_only_when_review_is_needed() {
         clean_stdout.contains("decisions: suggested=0 needs_review=0 skipped=0"),
         "{clean_stdout}"
     );
+
+    // Empty snapshot trips --fail-if-empty in both text and JSON modes, printing output first.
+    let empty_text = run_cli(&[
+        "stats",
+        "--state-dir",
+        clean_dir.to_str().unwrap(),
+        "--fail-if-empty",
+    ]);
+    assert_eq!(empty_text.status.code(), Some(3));
+    assert!(empty_text.stderr.is_empty());
+    let empty_stdout = String::from_utf8(empty_text.stdout).unwrap();
+    assert!(empty_stdout.contains("issues: 0"), "{empty_stdout}");
+    assert!(
+        empty_stdout.contains("decisions: suggested=0 needs_review=0 skipped=0"),
+        "{empty_stdout}"
+    );
+
+    let empty_json = run_cli(&[
+        "stats",
+        "--state-dir",
+        clean_dir.to_str().unwrap(),
+        "--json",
+        "--fail-if-empty",
+    ]);
+    assert_eq!(empty_json.status.code(), Some(3));
+    let empty_parsed: Value = serde_json::from_slice(&empty_json.stdout).unwrap();
+    assert_eq!(empty_parsed["total_issues"], Value::from(0));
+
+    // --fail-if-needs-review still passes on an empty snapshot; combining gates trips on empty.
+    let combined_empty = run_cli(&[
+        "stats",
+        "--state-dir",
+        clean_dir.to_str().unwrap(),
+        "--fail-if-needs-review",
+        "--fail-if-empty",
+    ]);
+    assert_eq!(combined_empty.status.code(), Some(3));
 
     let missing = run_cli(&[
         "stats",
