@@ -6,7 +6,7 @@ This document records the quality checks actually executed locally for
 environment, and known project limitations. The `v0.2.0` release itself was
 validated with `168` tests; the current tree adds the `init`, `report`, `list`,
 `stats`, `diff`, `config`, `verify-state`, and `history` commands plus
-integration and unit tests for **214** tests total. See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs
+integration and unit tests for **215** tests total. See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs
 and per-target test counts, and [`CI_CD.md`](CI_CD.md) for the GitHub Actions
 workflows and dependency policy.
 
@@ -40,7 +40,7 @@ outputs). The same gates also pass via `scripts/check.ps1` (Windows) and
 | Formatting | `cargo fmt --check` | Pass (exit `0`) |
 | Lints | `cargo clippy --all-targets -- -D warnings` | Pass (exit `0`) |
 | Documentation | `$env:RUSTDOCFLAGS = "-D warnings"; cargo doc --no-deps` | Pass (exit `0`) |
-| Tests | `cargo test` | Pass (exit `0`; **214 passed, 0 failed, 0 ignored**) |
+| Tests | `cargo test` | Pass (exit `0`; **215 passed, 0 failed, 0 ignored**) |
 | Version CLI | `cargo run --quiet -- --version` | Pass (`night-shift 0.2.0`) |
 | Local gate script (Windows) | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | Pass (exit `0`; all four gates) |
 | Local gate script (Git Bash) | `bash scripts/check.sh` / `bash -n scripts/check.sh` | Pass (exit `0`; syntax check and full gates) |
@@ -72,7 +72,7 @@ outputs). The same gates also pass via `scripts/check.ps1` (Windows) and
 - `night-shift history` (offline `log.jsonl` summary with event counts by type,
   newest-first recent events, sanitized summaries, and line-specific parse
   errors).
-- Integration tests in `tests/ops.rs` grew from 8 to 41; lib unit tests grew
+- Integration tests in `tests/ops.rs` grew from 8 to 42; lib unit tests grew
   from 74 to 87; `docs/OPERATIONS.md` and `scripts/check.{sh,ps1}` were added.
 
 ### Test suite hardening (`0.2.0`)
@@ -129,7 +129,7 @@ Tag-triggered release archives and SHA-256 checksums are configured in
 
 - **CI on `main`** (run [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971), `success`): all five jobs passed — `check` (fmt, clippy, rustdoc with warnings denied, tests), `test-matrix` on `ubuntu-latest`, `windows-latest`, and `macos-latest`, `msrv` on Rust `1.88.0`, `coverage` (`cargo-llvm-cov` LCOV artifact), and `deny` (`cargo-deny` reading `deny.toml`).
 - **Post-release CI on `main`** (run [`51270735517`](https://github.com/Ramya16-20/night-shift/actions/runs/51270735517), commit `1e8d1fc`, `success`): all five jobs passed for the 176-test post-`0.2.0` tree (including `test-matrix` on Linux, Windows, and macOS, `msrv` `1.88.0`, coverage, and `cargo-deny`).
-- **Operator expansion CI on `main`** (run [`51314263744`](https://github.com/Ramya16-20/night-shift/actions/runs/51314263744), commit `6659e40`, `success`): all jobs passed for the 212-test tree (`fmt, clippy, doc, test`, `test-matrix` on Linux/Windows/macOS, `MSRV (1.88.0)`, `Coverage (llvm-cov)`, and `cargo-deny`); earlier runs [`51311837792`](https://github.com/Ramya16-20/night-shift/actions/runs/51311837792), commit `f3a31e4` (211 tests), [`51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784), commit `bda0f3f` (203 tests), and [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885), commit `59ebacd` (197 tests), also passed all jobs.
+- **Operator expansion CI on `main`** (run [`51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760), commit `2373dea`, `success`): all jobs passed for the 214-test tree (`fmt, clippy, doc, test`, `test-matrix` on Linux/Windows/macOS, `MSRV (1.88.0)`, `Coverage (llvm-cov)`, and `cargo-deny`); earlier runs [`51314263744`](https://github.com/Ramya16-20/night-shift/actions/runs/51314263744), commit `6659e40` (212 tests), [`51311837792`](https://github.com/Ramya16-20/night-shift/actions/runs/51311837792), commit `f3a31e4` (211 tests), [`51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784), commit `bda0f3f` (203 tests), and [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885), commit `59ebacd` (197 tests), also passed all jobs.
 - **Release `v0.2.0`** (run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373), `success`): all four target builds and `Publish GitHub Release` succeeded. The [v0.2.0 release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) contains archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, each with a matching `SHA256SUMS-*.txt` file.
 
 ## Not run locally / pending external checks

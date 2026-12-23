@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#59)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#60)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#59 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#60 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **214 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **215 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 41 | 0 | 0 |
+| `tests/ops.rs` | 42 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,15 +42,17 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **214** | **0** | **0** |
+| **Total** | **215** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
-GitHub Actions CI on `main` run [`51314263744`](https://github.com/Ramya16-20/night-shift/actions/runs/51314263744)
-(commit `6659e40`, 212-test tree) completed with `success`; all jobs passed:
+GitHub Actions CI on `main` run [`51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760)
+(commit `2373dea`, 214-test tree) completed with `success`; all jobs passed:
 `fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`,
 `test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`,
 `Coverage (llvm-cov)`, and `cargo-deny`. Earlier runs
+[`51314263744`](https://github.com/Ramya16-20/night-shift/actions/runs/51314263744)
+(commit `6659e40`, 212-test tree),
 [`51311837792`](https://github.com/Ramya16-20/night-shift/actions/runs/51311837792)
 (commit `f3a31e4`, 211-test tree),
 [`51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784)
@@ -197,6 +199,36 @@ issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)
 source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
 issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
 #101   suggested    bug           0.83  dup=0  Crash when saving a filtered report
+```
+
+`list --state-dir $tmp\state --without-evidence --json` (exit `0`; only issue with no stored evidence citations) and `--with-evidence --decision suggested --limit 2` (exit `0`; evidence filter combined with decision and limit):
+
+```json
+{
+  "source": "fixture C:\\Users\\DELL\\OneDrive\\Desktop\\Night Shift\\fixtures\\issues.json",
+  "total_issues": 6,
+  "shown": 1,
+  "suggested": 4,
+  "needs_review": 1,
+  "skipped": 1,
+  "issues": [
+    {
+      "number": 105,
+      "decision": "needs_review",
+      "category": "unknown",
+      "confidence": 0.175,
+      "duplicate_count": 0,
+      "title": "It broke again"
+    }
+  ]
+}
+```
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)
+#101   suggested    bug           0.83  dup=0  Crash when saving a filtered report
+#102   suggested    bug           0.83  dup=1  App crashes saving report with Overdue filter
 ```
 
 `list --state-dir $tmp\state --min-duplicates 1` (exit `0`; only issue with a verified duplicate suggestion) and `--min-duplicates 2 --json` (exit `0`; no fixture issue has two):
