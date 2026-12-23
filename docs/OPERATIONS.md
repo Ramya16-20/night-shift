@@ -180,7 +180,10 @@ emitting the same summary and per-issue fields. Neither `list`, `stats`, `diff`,
 modifies `state.json` or `log.jsonl`; both snapshots may point at the same directory to verify
 stability. For CI-style gates, `stats --fail-if-needs-review` exits `3` after printing
 normal output when any issue needs review, and `diff --fail-on-change` exits `3` after
-printing normal output when issues were added, removed, or changed.
+printing normal output when issues were added, removed, or changed. Add `--change added`
+(or `removed`/`changed`) to `diff` to limit per-issue rows to one kind; summary counts still
+describe the whole comparison, and `--fail-on-change` evaluates the filtered rows when
+`--change` is set.
 
 ## Troubleshooting
 
