@@ -1367,8 +1367,17 @@ pub struct HistoryOutput {
     pub events: Vec<HistoryEvent>,
 }
 
+/// Result of `night-shift history`, including whether a `--fail-on-event` gate tripped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryRun {
+    /// Rendered text or JSON report.
+    pub output: String,
+    /// `true` when at least one requested gate event type occurs anywhere in the log.
+    pub gate_failed: bool,
+}
+
 /// Execute `night-shift history` to summarize `log.jsonl` offline without modifying it.
-pub fn run_history(args: &HistoryArgs) -> Result<String, String> {
+pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
     let log_path = args.state_dir.join(LOG_FILE);
     let raw = match fs::read_to_string(&log_path) {
         Ok(contents) => contents,
@@ -1436,13 +1445,26 @@ pub fn run_history(args: &HistoryArgs) -> Result<String, String> {
         events,
     };
 
+    let gate_failed = !args.fail_on_event.is_empty()
+        && parsed.iter().any(|event| {
+            args.fail_on_event
+                .iter()
+                .any(|filter| filter.as_str() == history_event_name(event))
+        });
+
     if args.json {
         let mut json = serde_json::to_string_pretty(&output)
             .map_err(|err| format!("failed to serialize history JSON: {err}"))?;
         json.push('\n');
-        Ok(json)
+        Ok(HistoryRun {
+            output: json,
+            gate_failed,
+        })
     } else {
-        Ok(render_history_text(&output))
+        Ok(HistoryRun {
+            output: render_history_text(&output),
+            gate_failed,
+        })
     }
 }
 

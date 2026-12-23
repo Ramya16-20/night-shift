@@ -353,9 +353,13 @@ where
             }
         },
         Some(Command::History(history_args)) => match run_history(&history_args) {
-            Ok(output) => {
-                print!("{output}");
-                ExitCode::SUCCESS
+            Ok(run) => {
+                print!("{}", run.output);
+                if run.gate_failed {
+                    ExitCode::from(GATE_EXIT_CODE)
+                } else {
+                    ExitCode::SUCCESS
+                }
             }
             Err(err) => {
                 eprintln!("error: {err}");

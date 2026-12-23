@@ -268,6 +268,10 @@ pub struct HistoryArgs {
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub event: Vec<HistoryEventFilter>,
 
+    /// Exit with code 3 after printing output when any of these event types occurs anywhere in the log (comma-separated or repeated).
+    #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
+    pub fail_on_event: Vec<HistoryEventFilter>,
+
     /// Print the summary and events as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,

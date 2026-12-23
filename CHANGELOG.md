@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Added `night-shift init [--output <PATH>] [--force]` to write the bundled `night-shift.example.toml` template to a starter configuration file (creates missing parent directories; refuses to overwrite existing files without `--force`), with integration tests for default/custom paths, overwrite protection, and `doctor` validation.
+- Added `night-shift history --fail-on-event <EVENT>` CI gate (comma-separated or repeated) that checks the full `log.jsonl` and exits `3` after printing normal output when a matching event type occurs, independent of `--event`/`--limit` filters.
 - Added `night-shift history --event <EVENT>` (comma-separated or repeated, validated against the nine event types) to filter the recent event list by type while preserving full-log `total_events` and counts; `--limit` applies after filtering.
 - Added `night-shift history [--state-dir <DIR>] [--limit <N>] [--json]` to summarize `log.jsonl` offline with event counts by type, newest-first recent events, sanitized summaries, and line-specific malformed-log errors.
 - Added `night-shift verify-state --strict` to treat legacy records without stored issue payloads as `missing_payload` integrity errors (exit `1`), while default non-strict behavior remains unchanged.
@@ -43,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
-- Refreshed test counts (**200** tests: 81 unit, 33 ops integration), captured operator command smoke evidence (`stats`, `stats --fail-if-needs-review`, `list` filters/CSV, `config`, `verify-state`, `history`, `report --check`, `diff`, `diff --fail-on-change`), and remote CI run `51286604885` across `README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `docs/ARCHITECTURE.md`, `docs/CI_CD.md`, `PLAN.md`, and `CHANGELOG.md`; preserved earlier 0.2.0/0.1.0 historical evidence captures.
+- Refreshed test counts (**201** tests: 81 unit, 34 ops integration), captured operator command smoke evidence (`stats`, `stats --fail-if-needs-review`, `list` filters/CSV, `config`, `verify-state`, `history`, `report --check`, `diff`, `diff --fail-on-change`), and remote CI run `51286604885` across `README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `docs/ARCHITECTURE.md`, `docs/CI_CD.md`, `PLAN.md`, and `CHANGELOG.md`; preserved earlier 0.2.0/0.1.0 historical evidence captures.
 - Refreshed test counts and post-release documentation for the unreleased `init`/`report`/`list` commands, operations runbook, and verification scripts (`README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md` unreleased section, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/OPERATIONS.md`, `docs/CI_CD.md`, `PLAN.md`); clarified that `report` rebuilds the `Source` label from the canonical fingerprint (relative fixture paths normalize to absolute paths).
 - Updated `README.md`, `docs/CI_CD.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `PLAN.md`, and `CONTRIBUTING.md` with verified remote CI, `v0.2.0` release, MSRV `1.88.0`, `cargo-deny`, and coverage results.
 
