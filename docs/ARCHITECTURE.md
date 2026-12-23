@@ -56,7 +56,7 @@ Every source file under `src/`:
 | --- | --- | --- |
 | `src/main.rs` | Thin binary entry point (`#![forbid(unsafe_code)]`) | Calls `night_shift::run(std::env::args_os())` |
 | `src/lib.rs` | Library root (`#![forbid(unsafe_code)]`), top-level `run`, `execute_triage`, `analyze_issues`, `format_analysis_report` | Maps errors to exit codes `0`/`1`/`2`/`75`; exports modules |
-| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `InitArgs`, `ReportArgs`, `ListArgs`, `StatsArgs`, `DiffArgs`, `ConfigArgs`, `VerifyStateArgs`, `HistoryArgs`, `DecisionFilter`, `CategoryFilter`, `ChangeFilter`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_jobs` |
+| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `InitArgs`, `ReportArgs`, `ListArgs`, `StatsArgs`, `DiffArgs`, `ConfigArgs`, `VerifyStateArgs`, `HistoryArgs`, `DecisionFilter`, `CategoryFilter`, `ChangeFilter`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_confidence`, `parse_jobs` |
 | `src/config.rs` | Validated TOML loading, precedence, and config fingerprinting | `Config`, `ClassifierMode`, `LlmConfig`, `DuplicatesConfig`, `GitHubConfig`, `ReportConfig`, `PerformanceConfig`, `resolve_jobs` |
 | `src/error.rs` | Typed error enums for every subsystem | `ValidationError`, `IntakeError`, `ReportError`, `StateError`, `ConfigError`, `TriageError` |
 | `src/model.rs` | Core domain data types and verbatim evidence check | `Issue`, `Category`, `EvidenceField`, `Evidence::is_verbatim_in`, `Classification`, `DuplicateSuggestion`, `validate_issues` |

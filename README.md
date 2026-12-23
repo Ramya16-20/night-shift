@@ -184,6 +184,8 @@ Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted 
 | `--decision <DECISION>` | all | Filter rows by stored decision: `suggested`, `needs_review`, or `skipped`. |
 | `--category <CATEGORY>` | all | Filter rows by stored category: `bug`, `enhancement`, `documentation`, `performance`, or `unknown`. |
 | `--limit <N>` | unlimited | Maximum number of filtered rows to print after `--decision`/`--category` filtering (`>= 1`). |
+| `--min-confidence <CONFIDENCE>` | none | Only list issues whose stored confidence is at least this value (`0.0..=1.0`). |
+| `--with-duplicates` | off | Only list issues with at least one verified duplicate suggestion. |
 | `--json` | off | Emit the list, snapshot decision counts, and `shown` after filtering as pretty-printed JSON. |
 | `--csv` | off | Emit the filtered rows as CSV (conflicts with `--json`); safer-than-default cells for formula-leading text. |
 
