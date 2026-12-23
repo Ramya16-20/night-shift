@@ -1,4 +1,4 @@
-//! Operator commands: `init`, `report`, `list`, `stats`, `diff`, `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `report`, `list`, `stats`, `diff`, `config`, `doctor`, `explain`, and `completions`.
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
@@ -12,8 +12,8 @@ use clap::CommandFactory;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{
-    CategoryFilter, ChangeFilter, Cli, CompletionsArgs, DecisionFilter, DiffArgs, DoctorArgs,
-    ExplainArgs, InitArgs, ListArgs, ReportArgs, StatsArgs,
+    CategoryFilter, ChangeFilter, Cli, CompletionsArgs, ConfigArgs, DecisionFilter, DiffArgs,
+    DoctorArgs, ExplainArgs, InitArgs, ListArgs, ReportArgs, StatsArgs,
 };
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
@@ -1016,6 +1016,20 @@ fn format_duplicate_numbers(numbers: &[u64]) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         )
+    }
+}
+
+/// Execute `night-shift config` to print the validated effective configuration.
+pub fn run_config(args: &ConfigArgs) -> Result<String, String> {
+    let config = Config::load(args.config.as_deref()).map_err(|err| err.to_string())?;
+    if args.json {
+        let mut json = serde_json::to_string_pretty(&config)
+            .map_err(|err| format!("failed to serialize configuration JSON: {err}"))?;
+        json.push('\n');
+        Ok(json)
+    } else {
+        toml::to_string_pretty(&config)
+            .map_err(|err| format!("failed to serialize configuration TOML: {err}"))
     }
 }
 

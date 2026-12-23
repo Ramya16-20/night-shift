@@ -39,6 +39,8 @@ pub enum Command {
     Stats(StatsArgs),
     /// Compare two saved state snapshots and report added, removed, and changed issues.
     Diff(DiffArgs),
+    /// Print the validated effective configuration (TOML by default, JSON with `--json`).
+    Config(ConfigArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
@@ -185,6 +187,18 @@ pub struct DiffArgs {
     /// Exit with code 3 after printing output when issues were added, removed, or changed.
     #[arg(long)]
     pub fail_on_change: bool,
+}
+
+/// Options for the `config` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct ConfigArgs {
+    /// Path to a TOML configuration file (auto-loads `night-shift.toml` if present).
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+
+    /// Print the effective configuration as pretty-printed JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Options for the `doctor` subcommand.
