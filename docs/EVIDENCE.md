@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#71)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#72)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#71 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#72 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **227 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **228 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 53 | 0 | 0 |
+| `tests/ops.rs` | 54 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,15 +42,19 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **227** | **0** | **0** |
+| **Total** | **228** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
-GitHub Actions CI on `main` run [`51336472390`](https://github.com/Ramya16-20/night-shift/actions/runs/51336472390)
-(commit `0d9a0ed`, 225-test tree) completed with `success`; all jobs passed:
+GitHub Actions CI on `main` run [`51341815661`](https://github.com/Ramya16-20/night-shift/actions/runs/51341815661)
+(commit `63e15ec`, 227-test tree) completed with `success`; all jobs passed:
 `fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`,
 `test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`,
 `Coverage (llvm-cov)`, and `cargo-deny`. Earlier runs
+[`51340024397`](https://github.com/Ramya16-20/night-shift/actions/runs/51340024397)
+(commit `d2f63af`, 226-test tree),
+[`51336472390`](https://github.com/Ramya16-20/night-shift/actions/runs/51336472390)
+(commit `0d9a0ed`, 225-test tree),
 [`51330145370`](https://github.com/Ramya16-20/night-shift/actions/runs/51330145370)
 (commit `8cad644`, 222-test tree),
 [`51328496274`](https://github.com/Ramya16-20/night-shift/actions/runs/51328496274)
@@ -493,6 +497,20 @@ issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
     }
   ]
 }
+```
+
+`list --state-dir $tmp\state --min-reasons 1 --max-reasons 1` (exit `0`; closed reason-count range) and `--min-reasons 2` (exit `0`; issue with three review reasons):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
+#106   skipped      performance   0.78  dup=0  Triage run takes several minutes on large repositories
+```
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
+#105   needs_review unknown       0.17  dup=0  It broke again
 ```
 
 `config` (exit `0`; default configuration shown as TOML, never touching state/logs):
