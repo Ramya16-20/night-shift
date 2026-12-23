@@ -1499,6 +1499,10 @@ pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
             args.issue
                 .is_none_or(|issue| history_event_issue(event) == Some(issue))
         })
+        .filter(|event| {
+            args.cycle
+                .is_none_or(|cycle| history_event_cycle(event) == Some(cycle))
+        })
         .take(limit)
         .map(|event| HistoryEvent {
             event: history_event_name(event),
@@ -1558,6 +1562,15 @@ fn history_event_issue(event: &LogEvent) -> Option<u64> {
         LogEvent::IssueProcessed { number, .. } | LogEvent::CheckpointSaved { number, .. } => {
             Some(*number)
         }
+        _ => None,
+    }
+}
+
+fn history_event_cycle(event: &LogEvent) -> Option<usize> {
+    match event {
+        LogEvent::CycleStarted { cycle, .. }
+        | LogEvent::CycleCompleted { cycle, .. }
+        | LogEvent::RateLimited { cycle, .. } => Some(*cycle),
         _ => None,
     }
 }

@@ -2743,6 +2743,204 @@ fn history_filters_recent_events_by_type_with_limits_and_full_counts() {
 }
 
 #[test]
+fn history_filters_recent_events_by_watch_cycle() {
+    let temp = TempDir::new("history-cycle");
+    let state_dir = temp.path.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let log = [
+        serde_json::json!({
+            "event": "run_started",
+            "timestamp": 1700000000u64,
+            "source": "fixture:log.json"
+        }),
+        serde_json::json!({
+            "event": "cycle_started",
+            "timestamp": 1700000100u64,
+            "cycle": 1usize,
+            "source": "fixture:log.json"
+        }),
+        serde_json::json!({
+            "event": "issue_processed",
+            "timestamp": 1700000200u64,
+            "number": 101u64,
+            "classification_reused": false
+        }),
+        serde_json::json!({
+            "event": "cycle_completed",
+            "timestamp": 1700000300u64,
+            "cycle": 1usize,
+            "issues_fetched": 1usize,
+            "processed": 1usize,
+            "reused": 0usize,
+            "duplicates_recomputed": 0usize,
+            "not_modified": false
+        }),
+        serde_json::json!({
+            "event": "cycle_started",
+            "timestamp": 1700000400u64,
+            "cycle": 2usize,
+            "source": "fixture:log.json"
+        }),
+        serde_json::json!({
+            "event": "rate_limited",
+            "timestamp": 1700000500u64,
+            "cycle": 2usize,
+            "status": 403,
+            "requested_wait_ms": 5000u64,
+            "wait_ms": 1000u64,
+            "capped": true,
+            "message": "slow down"
+        }),
+        serde_json::json!({
+            "event": "cycle_completed",
+            "timestamp": 1700000600u64,
+            "cycle": 2usize,
+            "issues_fetched": 0usize,
+            "processed": 0usize,
+            "reused": 0usize,
+            "duplicates_recomputed": 0usize,
+            "not_modified": true
+        }),
+        serde_json::json!({
+            "event": "run_completed",
+            "timestamp": 1700001000u64,
+            "processed": 1usize,
+            "reused": 0usize,
+            "duplicates_recomputed": 0usize,
+            "total_issues": 1usize
+        }),
+    ];
+    let log_text = format!(
+        "{}\n",
+        log.iter()
+            .map(|event| serde_json::to_string(event).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    fs::write(state_dir.join(LOG_FILE), &log_text).unwrap();
+
+    let cycle_two = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--cycle",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(
+        cycle_two.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&cycle_two.stderr)
+    );
+    let cycle_two_json: Value = serde_json::from_slice(&cycle_two.stdout).unwrap();
+    assert_eq!(cycle_two_json["total_events"], Value::from(8));
+    assert_eq!(cycle_two_json["counts"].as_array().unwrap().len(), 6);
+    let events = cycle_two_json["events"].as_array().unwrap();
+    let names: Vec<&str> = events
+        .iter()
+        .map(|entry| entry["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["cycle_completed", "rate_limited", "cycle_started"]
+    );
+    assert!(events[0]["summary"].as_str().unwrap().contains(
+        "cycle=2 issues_fetched=0 processed=0 reused=0 duplicates_recomputed=0 not_modified=true"
+    ));
+    assert!(events[1]["summary"]
+        .as_str()
+        .unwrap()
+        .contains("cycle=2 status=403"));
+    assert!(events[2]["summary"]
+        .as_str()
+        .unwrap()
+        .contains("cycle=2 source=fixture:log.json"));
+
+    // --cycle combines with event and summary search filters.
+    let started = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--cycle",
+        "1",
+        "--event",
+        "cycle_started",
+        "--search",
+        "source=fixture",
+        "--json",
+    ]);
+    assert_eq!(started.status.code(), Some(0));
+    let started_json: Value = serde_json::from_slice(&started.stdout).unwrap();
+    assert_eq!(started_json["total_events"], Value::from(8));
+    let started_events = started_json["events"].as_array().unwrap();
+    assert_eq!(started_events.len(), 1);
+    assert_eq!(started_events[0]["event"], Value::from("cycle_started"));
+    assert!(started_events[0]["summary"]
+        .as_str()
+        .unwrap()
+        .contains("cycle=1"));
+
+    let none = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--cycle",
+        "9",
+        "--json",
+    ]);
+    assert_eq!(none.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert_eq!(none_json["total_events"], Value::from(8));
+    assert_eq!(none_json["events"], serde_json::json!([]));
+
+    // The gate still inspects the full log even when --cycle hides rate_limited.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--cycle",
+        "1",
+        "--fail-on-event",
+        "rate_limited",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 8"), "{gated_text}");
+    assert!(gated_text.contains("recent (2):"), "{gated_text}");
+    let recent_section = gated_text.split("recent (2):").nth(1).unwrap();
+    assert!(
+        recent_section.contains("cycle_completed cycle=1"),
+        "{gated_text}"
+    );
+    assert!(
+        recent_section.contains("cycle_started cycle=1"),
+        "{gated_text}"
+    );
+    assert!(!recent_section.contains("rate_limited"), "{gated_text}");
+    assert!(!recent_section.contains("run_started"), "{gated_text}");
+    assert!(!recent_section.contains("issue_processed"), "{gated_text}");
+
+    for bad in ["0", "-1", "abc"] {
+        let invalid = run_cli(&[
+            "history",
+            "--state-dir",
+            state_dir.to_str().unwrap(),
+            "--cycle",
+            bad,
+        ]);
+        assert_eq!(invalid.status.code(), Some(2), "input {bad} should fail");
+        assert!(invalid.stdout.is_empty());
+    }
+
+    assert_eq!(
+        fs::read_to_string(state_dir.join(LOG_FILE)).unwrap(),
+        log_text,
+        "history must not modify the log"
+    );
+}
+
+#[test]
 fn history_filters_recent_events_by_issue_number() {
     let temp = TempDir::new("history-issue");
     let state_dir = temp.path.join("state");
