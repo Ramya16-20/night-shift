@@ -137,6 +137,10 @@ pub struct ListArgs {
     #[arg(long, value_enum, value_name = "CATEGORY")]
     pub category: Option<CategoryFilter>,
 
+    /// Only list issues whose stored title contains this text (case-insensitive).
+    #[arg(long, value_name = "TEXT")]
+    pub search: Option<String>,
+
     /// Maximum number of filtered rows to print (must be >= 1).
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub limit: Option<usize>,
