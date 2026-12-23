@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added `night-shift init [--output <PATH>] [--force]` to write the bundled `night-shift.example.toml` template to a starter configuration file (creates missing parent directories; refuses to overwrite existing files without `--force`), with integration tests for default/custom paths, overwrite protection, and `doctor` validation.
+
 ### CI/Release
 
 - Verified GitHub Actions CI on `main` (run `51258410971`, 2026-12-23): `check`, `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (Rust `1.88.0`), `coverage` (`cargo-llvm-cov`), and `deny` (`cargo-deny`) all passed.

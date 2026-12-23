@@ -5,6 +5,10 @@ With no configuration file present (or when all values match built-in defaults),
 behavior, report bytes, and checkpoint state format remain identical to the default CLI.
 
 See [`../night-shift.example.toml`](../night-shift.example.toml) for a commented template.
+Run `night-shift init` to write the same template to `night-shift.toml` (or
+`night-shift init --output <PATH>`; add `--force` to overwrite an existing file).
+The generated file validates with `night-shift doctor --config <PATH>` and all
+values are built-in defaults.
 
 ## Precedence and discovery
 
