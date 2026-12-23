@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#63)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#64)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#63 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#64 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **219 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **220 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 45 | 0 | 0 |
+| `tests/ops.rs` | 46 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,15 +42,17 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **219** | **0** | **0** |
+| **Total** | **220** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
-GitHub Actions CI on `main` run [`51322773465`](https://github.com/Ramya16-20/night-shift/actions/runs/51322773465)
-(commit `3030f32`, 216-test tree) completed with `success`; all jobs passed:
+GitHub Actions CI on `main` run [`51324992677`](https://github.com/Ramya16-20/night-shift/actions/runs/51324992677)
+(commit `e936352`, 219-test tree) completed with `success`; all jobs passed:
 `fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`,
 `test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`,
 `Coverage (llvm-cov)`, and `cargo-deny`. Earlier runs
+[`51322773465`](https://github.com/Ramya16-20/night-shift/actions/runs/51322773465)
+(commit `3030f32`, 216-test tree),
 [`51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760)
 (commit `2373dea`, 214-test tree),
 [`51314263744`](https://github.com/Ramya16-20/night-shift/actions/runs/51314263744)
@@ -471,6 +473,23 @@ count run_completed: 1
 count run_started: 1
 recent (1):
 1700001000 rate_limited cycle=1 status=403 requested_wait_ms=none wait_ms=100 capped=true message=slow down
+```
+
+`history --state-dir $tmp\log --cycle 2` (exit `0`; recent list limited to watch-cycle-2 events while full-log counts stay intact):
+
+```text
+log: C:\Users\DELL\AppData\Local\Temp\ns-history-cycle\log.jsonl
+total_events: 8
+count cycle_completed: 2
+count cycle_started: 2
+count issue_processed: 1
+count rate_limited: 1
+count run_completed: 1
+count run_started: 1
+recent (3):
+1700000600 cycle_completed cycle=2 issues_fetched=0 processed=0 reused=0 duplicates_recomputed=0 not_modified=true
+1700000500 rate_limited cycle=2 status=403 requested_wait_ms=5000 wait_ms=1000 capped=true message=slow down
+1700000400 cycle_started cycle=2 source=fixture:log.json
 ```
 
 `history --state-dir $tmp\state --issue 103` (exit `0`; recent list limited to issue-linked events while full-log counts stay intact):
