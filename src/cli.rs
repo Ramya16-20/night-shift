@@ -153,6 +153,14 @@ pub struct ListArgs {
     #[arg(long, value_name = "CONFIDENCE", value_parser = parse_confidence)]
     pub min_confidence: Option<f64>,
 
+    /// Only list issues with at least one stored classification evidence citation.
+    #[arg(long, conflicts_with = "without_evidence")]
+    pub with_evidence: bool,
+
+    /// Only list issues with no stored classification evidence citations.
+    #[arg(long, conflicts_with = "with_evidence")]
+    pub without_evidence: bool,
+
     /// Only list issues with at least one verified duplicate suggestion.
     #[arg(long)]
     pub with_duplicates: bool,
@@ -759,6 +767,7 @@ mod tests {
             "5",
             "--min-confidence",
             "0.75",
+            "--with-evidence",
             "--with-duplicates",
             "--min-duplicates",
             "2",
@@ -777,11 +786,21 @@ mod tests {
         assert_eq!(args.label.as_deref(), Some("bug"));
         assert_eq!(args.limit, Some(5));
         assert_eq!(args.min_confidence, Some(0.75));
+        assert!(args.with_evidence);
+        assert!(!args.without_evidence);
         assert!(args.with_duplicates);
         assert_eq!(args.min_duplicates, Some(2));
         assert_eq!(args.sort, ListSort::Confidence);
         assert!(args.csv);
         assert!(!args.json);
+
+        let without = Cli::try_parse_from(["night-shift", "list", "--without-evidence"])
+            .expect("valid evidence absence filter");
+        let Some(Command::List(without_args)) = without.command else {
+            panic!("expected list command");
+        };
+        assert!(!without_args.with_evidence);
+        assert!(without_args.without_evidence);
 
         let default = Cli::try_parse_from(["night-shift", "list"]).expect("default list args");
         let Some(Command::List(default_args)) = default.command else {
@@ -792,6 +811,8 @@ mod tests {
         assert_eq!(default_args.label, None);
         assert_eq!(default_args.limit, None);
         assert_eq!(default_args.min_duplicates, None);
+        assert!(!default_args.with_evidence);
+        assert!(!default_args.without_evidence);
         assert!(!default_args.with_duplicates);
         assert!(!default_args.json);
         assert!(!default_args.csv);
@@ -801,6 +822,19 @@ mod tests {
         assert!(
             conflict.to_string().contains("--json") || conflict.to_string().contains("--csv"),
             "{conflict}"
+        );
+
+        let evidence_conflict = Cli::try_parse_from([
+            "night-shift",
+            "list",
+            "--with-evidence",
+            "--without-evidence",
+        ])
+        .expect_err("--with-evidence and --without-evidence conflict");
+        assert!(
+            evidence_conflict.to_string().contains("--with-evidence")
+                || evidence_conflict.to_string().contains("--without-evidence"),
+            "{evidence_conflict}"
         );
 
         for bad in [

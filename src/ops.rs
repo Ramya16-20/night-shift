@@ -516,6 +516,12 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         if record.verified.duplicates.len() < min_duplicates {
             continue;
         }
+        if args.with_evidence && record.classification.evidence.is_empty() {
+            continue;
+        }
+        if args.without_evidence && !record.classification.evidence.is_empty() {
+            continue;
+        }
 
         entries.push(ListEntry {
             number,
