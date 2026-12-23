@@ -181,6 +181,11 @@ read-only `GET <api_base>/rate_limit` connectivity check.
 verbatim evidence, duplicate suggestions, review reasons, and short content/basis hashes.
 Add `--json` for machine-readable output.
 
+`report` regenerates reports from saved state offline. Add `--check` to compare expected
+bytes with existing files under `--out`: it prints `match`/`missing`/`drift` per format,
+does not create the directory or rewrite files, and exits `3` when any file is missing or
+different (exit `0` when all match).
+
 `list` prints stored decisions sorted by issue number; combine `--decision`, `--category`,
 and `--limit` to narrow rows while keeping full-snapshot decision counts in the header.
 `--csv` exports the filtered rows with header `number,decision,category,confidence,duplicate_count,title`

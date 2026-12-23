@@ -71,7 +71,7 @@ Every source file under `src/`:
 | `src/report.rs` | Deterministic report rendering and file writing | `MorningReport`, `ReportFormat`, `render_markdown`, `render_json`, `render_csv`, `render_html`, `write_reports_with_formats` |
 | `src/state.rs` | Atomic checkpoint persistence, SHA-256 hashing, append-only log | `StateStore`, `StateSnapshot`, `IssueRecord`, `VerifiedOutcome`, `LogEvent`, `compute_content_hash`, `compute_basis_hash`, `display_source_label` |
 | `src/pipeline.rs` | Explicit pipeline stages, resume coordinator, `--jobs` pool, watch loop | `PipelinePolicy`, `PipelineConfig`, `PipelineOutcome`, `WatchConfig`, `WatchStopReason`, `INTERRUPT_EXIT_CODE` (`75`) |
-| `src/ops.rs` | Read-only operator utilities | `run_init`, `run_report`, `ReportRun`, `run_list`, `ListEntry`, `ListOutput`, `LIST_CSV_HEADERS`, `run_stats`, `StatsRun`, `StatsOutput`, `CategoryCount`, `run_diff`, `DiffRun`, `DiffOutput`, `IssueDiff`, `run_config`, `run_verify_state`, `VerifyStateRun`, `VerifyStateOutput`, `VerifyStateError`, `run_history`, `HistoryOutput`, `HistoryEvent`, `EventCount`, `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
+| `src/ops.rs` | Read-only operator utilities | `run_init`, `run_report`, `ReportRun`, `ReportCheck`, `ReportFileCheck`, `run_list`, `ListEntry`, `ListOutput`, `LIST_CSV_HEADERS`, `run_stats`, `StatsRun`, `StatsOutput`, `CategoryCount`, `run_diff`, `DiffRun`, `DiffOutput`, `IssueDiff`, `run_config`, `run_verify_state`, `VerifyStateRun`, `VerifyStateOutput`, `VerifyStateError`, `run_history`, `HistoryOutput`, `HistoryEvent`, `EventCount`, `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
 
 ## Pipeline stage contracts and invariants
 
@@ -200,7 +200,7 @@ All production code avoids panics on user or network input and propagates typed 
 | `0` | Successful run (`triage`, `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state` when valid, `history`, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status). |
 | `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, `verify-state` integrity errors, missing stored issue payload for `report`, missing `explain` issue, or `doctor` failure. |
 | `2` | CLI misuse caught by `clap` (invalid flags, conflicts, bad duration/cycles/jobs). |
-| `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed) or `diff --fail-on-change` (snapshot changed); normal output is still printed first. |
+| `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed), `diff --fail-on-change` (snapshot changed), or `report --check` (missing or drifted report files); normal output is still printed first. |
 | `75` | Simulated interruption from `--fail-after <N>`. |
 
 ## Report formats and injection safety
