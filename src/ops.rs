@@ -645,7 +645,7 @@ pub struct StatsOutput {
 pub struct StatsRun {
     /// Rendered text or JSON output to print to stdout before exiting.
     pub output: String,
-    /// Whether `--fail-if-needs-review` detected issues needing review.
+    /// `true` when a requested gate failed (`--fail-if-needs-review` or `--fail-if-empty`).
     pub gate_failed: bool,
 }
 
@@ -735,7 +735,8 @@ pub fn run_stats(args: &StatsArgs) -> Result<StatsRun, String> {
         }
     }
 
-    let gate_failed = args.fail_if_needs_review && output.needs_review > 0;
+    let gate_failed = (args.fail_if_needs_review && output.needs_review > 0)
+        || (args.fail_if_empty && output.total_issues == 0);
     let rendered = if args.json {
         let mut json = serde_json::to_string_pretty(&output)
             .map_err(|err| format!("failed to serialize stats JSON: {err}"))?;
