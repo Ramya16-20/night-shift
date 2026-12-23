@@ -1406,6 +1406,108 @@ fn list_csv_export_escapes_cells_and_respects_filters() {
 }
 
 #[test]
+fn diff_change_filter_limits_changes_and_gate() {
+    let temp = TempDir::new("diff-change-filter");
+    let from_dir = temp.path.join("from");
+    let from_out = temp.path.join("from-out");
+    run_fixture_triage(&from_dir, &from_out);
+    let to_dir = temp.path.join("to");
+    let to_out = temp.path.join("to-out");
+    run_fixture_triage(&to_dir, &to_out);
+
+    let store = StateStore::new(&to_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.remove(&104);
+    let mut added = snapshot.issues[&103].clone();
+    added.number = 107;
+    if let Some(issue) = added.issue.as_mut() {
+        issue.number = 107;
+        issue.title = "New feature request".to_string();
+        issue.html_url = "https://github.com/example/night-shift/issues/107".to_string();
+    }
+    snapshot.issues.insert(107, added);
+    store.save_snapshot(&snapshot).unwrap();
+
+    let added_only = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--change",
+        "added",
+    ]);
+    assert_eq!(added_only.status.code(), Some(0));
+    let text = String::from_utf8(added_only.stdout).unwrap();
+    assert!(
+        text.contains("summary: added=1 removed=1 changed=0 unchanged=5"),
+        "{text}"
+    );
+    assert!(text.contains("+ #107 added"), "{text}");
+    assert!(!text.contains("- #104 removed"), "{text}");
+
+    let added_json = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--change",
+        "added",
+        "--json",
+    ]);
+    assert_eq!(added_json.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&added_json.stdout).unwrap();
+    assert_eq!(parsed["added"], Value::from(1));
+    assert_eq!(parsed["removed"], Value::from(1));
+    let changes = parsed["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["number"], Value::from(107));
+    assert_eq!(changes[0]["change"], Value::from("added"));
+
+    let removed_gate = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--change",
+        "removed",
+        "--fail-on-change",
+    ]);
+    assert_eq!(removed_gate.status.code(), Some(3));
+
+    let changed_gate = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--change",
+        "changed",
+        "--fail-on-change",
+    ]);
+    assert_eq!(changed_gate.status.code(), Some(0));
+    let changed_text = String::from_utf8(changed_gate.stdout).unwrap();
+    assert!(
+        changed_text.contains("summary: added=1 removed=1 changed=0 unchanged=5"),
+        "{changed_text}"
+    );
+    assert!(!changed_text.contains("+ #107 added"), "{changed_text}");
+
+    let invalid = run_cli(&[
+        "diff",
+        "--from",
+        from_dir.to_str().unwrap(),
+        "--to",
+        to_dir.to_str().unwrap(),
+        "--change",
+        "bogus",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+}
+
+#[test]
 fn diff_gate_exits_three_when_snapshots_differ() {
     let temp = TempDir::new("diff-gate");
     let from_dir = temp.path.join("from");
