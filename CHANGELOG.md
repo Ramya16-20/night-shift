@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Exact incremental inverted-index duplicate detection (`DuplicateIndex` in `src/duplicates.rs`) with weighted-Jaccard weight-ratio, prefix, and numerator pruning; results remain identical to the brute-force reference and the pipeline reuses the index across checkpointed runs.
+- Optional deterministic parallel classification via `triage --jobs <N>` and `[performance].jobs` (default `1`, `0` = auto up to `64`, max `64`; disabled when `--fail-after` is set), with byte-identical reports and `state.json` outputs.
+- Synthetic benchmark example (`examples/benchmark.rs`), exactness/parallel regression tests (`tests/perf.rs`), and measured results in `docs/PERFORMANCE.md`.
 - Operator subcommands (`src/ops.rs`): `doctor` (offline config, report formats, state directory writability, `state.json` compatibility, `log.jsonl` parseability, secret-safe credential presence, optional `--online` read-only `GET <api_base>/rate_limit`, and `--json`), `explain <NUMBER>` (stored decision, category/confidence, evidence citations, duplicates, review reasons, short hashes, and `--json`), and `completions <SHELL>` (`bash`, `zsh`, `fish`, `powershell`, `elvish` via `clap_complete`).
 - Optional CSV (`report.csv`) and self-contained single-file HTML dashboard (`report.html`) morning report formats selectable via `[report].formats` in config and `--format` on `triage` (comma-separated or repeated; precedence CLI > config > default `["markdown", "json"]`, keeping default output unchanged).
 - CSV formula-injection neutralization (`'` prefix for text cells starting with `=`, `+`, `-`, or `@` after optional leading whitespace), plain UTF-8 without BOM, and `\n` line endings.

@@ -14,7 +14,7 @@ reporting either the loaded file path or `"built-in defaults"`, and checking exi
 
 Precedence from highest to lowest:
 
-1. **CLI flags** (for example `--fixture`, `--repo`, `--state-dir`, `--out`, `--format`, `--max-issues`, `--since`, `--watch`)
+1. **CLI flags** (for example `--fixture`, `--repo`, `--state-dir`, `--out`, `--format`, `--jobs`, `--max-issues`, `--since`, `--watch`)
 2. **Configuration file**
    - When `--config <PATH>` is passed, that file **must** exist, parse, and pass validation (exit code `1` otherwise).
    - When `--config` is omitted, Night Shift auto-loads `night-shift.toml` from the current working directory if present.
@@ -84,10 +84,29 @@ Notes on report outputs:
 - `report.html` is a single self-contained file with inline CSS/JS (no external assets),
   HTML-escaped dynamic text, `http://`/`https://`-only links, and no wall-clock timestamps.
 
+### `[performance]`
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `jobs` | integer | `1` | Worker thread count for classification (`1` = sequential, `0` = auto via `available_parallelism()` capped at `64`, max `64`). |
+
+CLI override: pass `--jobs <N>` on `triage` (`0..=64`; values above `64` exit with code `2`).
+Precedence is `--jobs` > `[performance].jobs` > default `1`.
+
+Notes on parallel classification:
+
+- Parallel classification only runs when effective jobs `> 1` **and** `--fail-after` is not set.
+- Only issues requiring a fresh classification (new issues or changed `content_hash`) are
+  dispatched to the bounded `std::thread::scope` worker pool; checkpoint saves, duplicate
+  indexing, verification, and report generation still execute sequentially in ascending issue
+  number order so outputs remain byte-identical to `--jobs 1`.
+- `performance.jobs` does not affect `state.json` `pipeline_version`.
+
 ## Validation rules
 
 - `classifier.min_confidence` and `duplicates.threshold` must be finite and within `0.0..=1.0`.
 - `duplicates.max_suggestions` must be within `1..=100`.
+- `performance.jobs` must be within `0..=64`.
 - Entries in `extra_labels` and `extra_keywords` must not be empty or whitespace-only.
 - `github.api_base` must be a valid `https://` URL with a non-empty host, no userinfo (`@`),
   no whitespace/control/backslash characters, and no `?` query or `#` fragment.

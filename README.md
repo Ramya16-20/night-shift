@@ -97,6 +97,7 @@ Subcommand: `night-shift triage [OPTIONS]`
 | `--state-dir <DIR>` | `.night-shift` | Directory for `state.json` and `log.jsonl` |
 | `--out <DIR>` | `.night-shift/out` | Directory for generated report files |
 | `--format <FORMAT>` | `markdown,json` (or `[report].formats`) | Output format(s): `markdown`, `json`, `csv`, `html` (comma-separated or repeated) |
+| `--jobs <N>` | `1` (or `[performance].jobs`) | Classification worker threads (`0` = auto up to `64`, max `64`; sequential when `1` or with `--fail-after`) |
 | `--dry-run` | off (behavior is always read-only) | Prints dry-run confirmation note |
 | `--max-issues <N>` | none | Maximum number of issues to fetch |
 | `--since <RFC3339>` | none | Only fetch issues updated at or after this RFC3339 timestamp |
@@ -200,10 +201,12 @@ intake -> normalize -> classify -> duplicates -> verify -> report
    `bug`, `performance`, `documentation`, and `enhancement` via named weights on
    labels, title, and body; confidence `< 1.0`; low scores become `unknown`; up
    to 4 verbatim evidence quotes.
-4. **Duplicates (`src/duplicates.rs`)**: weighted Jaccard similarity (title
-   terms `2.0`, body-only `1.0`), comparing each issue only against strictly
-   earlier issue numbers; emits up to 3 suggestions at `>= 0.35` with verbatim
-   evidence from both sides.
+4. **Duplicates (`src/duplicates.rs`)**: exact incremental inverted index
+   (`DuplicateIndex`) for weighted Jaccard similarity (title terms `2.0`,
+   body-only `1.0`), pruning unreachable candidates with weight-ratio and
+   numerator bounds while comparing each issue only against strictly earlier
+   issue numbers; emits up to 3 suggestions at `>= 0.35` with verbatim evidence
+   from both sides. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 5. **Verify (`src/verify.rs`)**: checks verbatim evidence, finite bounds,
    `MIN_CLASSIFICATION_CONFIDENCE = 0.6`, `MIN_DUPLICATE_SIMILARITY = 0.35`,
    drops invalid duplicates with review reasons, and skips closed issues with
@@ -240,6 +243,20 @@ Run `cargo test` (offline; never accesses the network). The current suite runs
 
 See [`docs/QUALITY.md`](docs/QUALITY.md) for lint/doc/SonarQube status and
 [`docs/EVIDENCE.md`](docs/EVIDENCE.md) for captured run evidence.
+
+## Performance and jobs
+
+Duplicate detection uses an exact incremental inverted index (`DuplicateIndex`)
+with conservative weight-ratio and numerator pruning, avoiding unnecessary
+all-pairs comparisons while producing results identical to brute-force scanning.
+Optional parallel classification is available via `--jobs <N>` (or
+`[performance].jobs` in config; default `1`, `0` for auto up to `64`, max `64`).
+Parallel workers classify only issues needing a fresh classification using
+`std::thread::scope`, while checkpoints and reports stay strictly sequential
+and byte-identical to `--jobs 1`. Parallel preclassification is disabled when
+`--fail-after` is set. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) for
+synthetic benchmark measurements and [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)
+for precedence rules.
 
 ## Limitations
 

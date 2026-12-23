@@ -41,3 +41,8 @@ token_env = "GITHUB_TOKEN"
 # Allowed values: "markdown", "json", "csv", "html".
 # Override via CLI: --format csv,html (or repeated --format csv --format html).
 # formats = ["markdown", "json"]
+
+[performance]
+# Number of classification worker threads (1 = sequential, 0 = auto up to 64, max 64).
+# Override via CLI: --jobs <N>.
+# jobs = 1
