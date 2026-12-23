@@ -46,11 +46,13 @@ fixture was a temporary copy outside the repository.
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
-GitHub Actions CI on `main` run [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885)
-(commit `59ebacd`, 197-test tree) completed with `success`; all jobs passed:
+GitHub Actions CI on `main` run [`51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784)
+(commit `bda0f3f`, 203-test tree) completed with `success`; all jobs passed:
 `fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`,
 `test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`,
-`Coverage (llvm-cov)`, and `cargo-deny`.
+`Coverage (llvm-cov)`, and `cargo-deny`. Earlier run
+[`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885)
+(commit `59ebacd`, 197-test tree) also completed with `success` across all jobs.
 
 ### Operator command smoke (`stats`, `diff`, `config`, `verify-state`, `history`, filters, gates)
 
