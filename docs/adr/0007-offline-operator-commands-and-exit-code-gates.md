@@ -29,7 +29,7 @@ respect to `state.json` and `log.jsonl`, and never contact GitHub:
   prints validated effective configuration; `verify-state` recomputes content
   hashes and the ordered basis-hash chain (with `--strict` requiring stored
   payloads); `history` summarizes `log.jsonl` event counts and recent events
-  (with `--event`, `--limit`, and `--json`). `init` writes a starter config
+  (with `--event`, `--since`, `--limit`, and `--json`). `init` writes a starter config
   file when explicitly requested, and `doctor` checks readiness.
 
 Policy gates print normal output first and then exit with code `3`:

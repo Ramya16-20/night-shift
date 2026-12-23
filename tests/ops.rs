@@ -2322,6 +2322,141 @@ fn history_filters_recent_events_by_type_with_limits_and_full_counts() {
 }
 
 #[test]
+fn history_filters_recent_events_by_since_timestamp() {
+    let temp = TempDir::new("history-since");
+    let state_dir = temp.path.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let log = [
+        serde_json::json!({
+            "event": "run_started",
+            "timestamp": 1700000000u64,
+            "source": "fixture:log.json"
+        }),
+        serde_json::json!({
+            "event": "rate_limited",
+            "timestamp": 1700001000u64,
+            "cycle": 1,
+            "status": 403,
+            "requested_wait_ms": null,
+            "wait_ms": 100,
+            "capped": true,
+            "message": "slow down"
+        }),
+        serde_json::json!({
+            "event": "run_completed",
+            "timestamp": 1700002000u64,
+            "processed": 3,
+            "reused": 0,
+            "duplicates_recomputed": 0,
+            "total_issues": 3
+        }),
+    ];
+    let log_text = format!(
+        "{}\n",
+        log.iter()
+            .map(|event| serde_json::to_string(event).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    fs::write(state_dir.join(LOG_FILE), &log_text).unwrap();
+
+    let since = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--since",
+        "2023-11-14T22:15:00Z",
+        "--json",
+    ]);
+    assert_eq!(
+        since.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&since.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&since.stdout).unwrap();
+    assert_eq!(parsed["total_events"], Value::from(3));
+    assert_eq!(parsed["counts"].as_array().unwrap().len(), 3);
+    let events: Vec<&str> = parsed["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(events, vec!["run_completed", "rate_limited"]);
+
+    // --since is inclusive, accepts timezone offsets, and combines with --event/--limit.
+    let inclusive = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--since",
+        "2023-11-15T00:16:40+02:00",
+        "--event",
+        "rate_limited",
+        "--limit",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(inclusive.status.code(), Some(0));
+    let inclusive_json: Value = serde_json::from_slice(&inclusive.stdout).unwrap();
+    assert_eq!(inclusive_json["total_events"], Value::from(3));
+    let inclusive_events = inclusive_json["events"].as_array().unwrap();
+    assert_eq!(inclusive_events.len(), 1);
+    assert_eq!(inclusive_events[0]["event"], Value::from("rate_limited"));
+    assert_eq!(inclusive_events[0]["timestamp"], Value::from(1700001000u64));
+
+    // A cutoff after the newest event yields an empty recent list but full-log counts.
+    let future = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--since",
+        "2030-01-01T00:00:00Z",
+        "--json",
+    ]);
+    assert_eq!(future.status.code(), Some(0));
+    let future_json: Value = serde_json::from_slice(&future.stdout).unwrap();
+    assert_eq!(future_json["total_events"], Value::from(3));
+    assert_eq!(future_json["events"], serde_json::json!([]));
+
+    // --fail-on-event still inspects the full log independent of --since.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--since",
+        "2023-11-14T22:40:00Z",
+        "--fail-on-event",
+        "rate_limited",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 3"), "{gated_text}");
+    assert!(gated_text.contains("recent (1):"), "{gated_text}");
+    assert!(
+        gated_text.contains("run_completed processed=3"),
+        "{gated_text}"
+    );
+
+    let invalid = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--since",
+        "not-a-timestamp",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+
+    // Filtering never mutates the log.
+    assert_eq!(
+        fs::read_to_string(state_dir.join(LOG_FILE)).unwrap(),
+        log_text
+    );
+}
+
+#[test]
 fn history_fail_on_event_gate_checks_full_log_with_exit_three() {
     let temp = TempDir::new("history-gate");
     let state_dir = temp.path.join("state");

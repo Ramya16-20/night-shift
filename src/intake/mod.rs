@@ -43,6 +43,13 @@ pub(crate) struct Rfc3339Timestamp {
     nanos: u32,
 }
 
+impl Rfc3339Timestamp {
+    /// UTC seconds since the Unix epoch (negative for instants before 1970).
+    pub(crate) fn unix_secs(&self) -> i64 {
+        self.unix_secs
+    }
+}
+
 /// Parse and validate an RFC3339 timestamp string into a UTC instant.
 pub(crate) fn parse_rfc3339(value: &str) -> Result<Rfc3339Timestamp, &'static str> {
     let bytes = value.as_bytes();

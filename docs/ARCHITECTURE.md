@@ -56,7 +56,7 @@ Every source file under `src/`:
 | --- | --- | --- |
 | `src/main.rs` | Thin binary entry point (`#![forbid(unsafe_code)]`) | Calls `night_shift::run(std::env::args_os())` |
 | `src/lib.rs` | Library root (`#![forbid(unsafe_code)]`), top-level `run`, `execute_triage`, `analyze_issues`, `format_analysis_report` | Maps errors to exit codes `0`/`1`/`2`/`75`; exports modules |
-| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `InitArgs`, `ReportArgs`, `ListArgs`, `StatsArgs`, `DiffArgs`, `ConfigArgs`, `VerifyStateArgs`, `HistoryArgs`, `DecisionFilter`, `CategoryFilter`, `ChangeFilter`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_confidence`, `parse_jobs` |
+| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `InitArgs`, `ReportArgs`, `ListArgs`, `StatsArgs`, `DiffArgs`, `ConfigArgs`, `VerifyStateArgs`, `HistoryArgs`, `DecisionFilter`, `CategoryFilter`, `ChangeFilter`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_confidence`, `parse_history_since`, `parse_jobs` |
 | `src/config.rs` | Validated TOML loading, precedence, and config fingerprinting | `Config`, `ClassifierMode`, `LlmConfig`, `DuplicatesConfig`, `GitHubConfig`, `ReportConfig`, `PerformanceConfig`, `resolve_jobs` |
 | `src/error.rs` | Typed error enums for every subsystem | `ValidationError`, `IntakeError`, `ReportError`, `StateError`, `ConfigError`, `TriageError` |
 | `src/model.rs` | Core domain data types and verbatim evidence check | `Issue`, `Category`, `EvidenceField`, `Evidence::is_verbatim_in`, `Classification`, `DuplicateSuggestion`, `validate_issues` |
@@ -214,11 +214,11 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `209` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `211` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
-| Unit tests (`src/`) | 86 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity and source-label display, CLI parsing/contracts, config validation, watch loop, operator formatters/doctor safety/history/verify-state rendering |
+| Unit tests (`src/`) | 87 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity and source-label display, CLI parsing/contracts, config validation, watch loop, operator formatters/doctor safety/history/verify-state rendering |
 | `tests/checkpoints.rs` | 4 | Counting-classifier resume, basis invalidation, state mismatch rejection, replay byte equality |
 | `tests/cli.rs` | 16 | Help/version, flag conflicts, `--format`, `--config`, error codes, end-to-end fixture runs |
 | `tests/config.rs` | 6 | TOML discovery, precedence, unknown-key rejection, config fingerprint compatibility |
@@ -226,7 +226,7 @@ The offline test suite runs `209` tests with zero network access (mocked `HttpTr
 | `tests/fixtures.rs` | 4 | `fixtures/issues.json` schema and expected case mix |
 | `tests/intake.rs` | 11 | Fixture filtering, mocked GitHub pagination, PR filter, `304`, rate limits, origin-restricted auth |
 | `tests/llm.rs` | 3 | Mocked LLM classification, `hybrid` vs `llm` fallback, cache hit/invalidation, redaction |
-| `tests/ops.rs` | 37 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting/`--search`/`--label`, `stats` aggregates/gates, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event` filtering/`--fail-on-event` gate, `doctor` (offline & mocked `--online`), `explain` text/JSON/sanitization, `completions` |
+| `tests/ops.rs` | 38 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting/`--search`/`--label`, `stats` aggregates/gates, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event`/`--since` filtering/`--fail-on-event` gate, `doctor` (offline & mocked `--online`), `explain` text/JSON/sanitization, `completions` |
 | `tests/perf.rs` | 6 | `DuplicateIndex` vs brute-force exactness, incremental sanity, `--jobs 2` byte equality |
 | `tests/properties.rs` | 11 | `proptest` invariants for normalization, weighted-Jaccard similarity/`DuplicateIndex`, hashing, state round-trips, CSV/HTML safety |
 | `tests/snapshots.rs` | 5 | `insta` snapshots for fixture Markdown, JSON, CSV, HTML reports and classification/duplicate summaries |
