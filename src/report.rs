@@ -619,7 +619,7 @@ fn write_report_file(path: &Path, bytes: &[u8]) -> Result<(), ReportError> {
     })
 }
 
-fn sanitize_csv_cell(value: &str) -> String {
+pub fn sanitize_csv_cell(value: &str) -> String {
     if value
         .trim_start()
         .chars()

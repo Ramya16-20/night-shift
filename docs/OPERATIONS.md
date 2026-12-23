@@ -167,6 +167,8 @@ Add `--json` for machine-readable output.
 
 `list` prints stored decisions sorted by issue number; combine `--decision`, `--category`,
 and `--limit` to narrow rows while keeping full-snapshot decision counts in the header.
+`--csv` exports the filtered rows with header `number,decision,category,confidence,duplicate_count,title`
+and neutralizes text cells starting with `=`, `+`, `-`, or `@` via a leading apostrophe.
 
 `stats` summarizes saved state offline: total issues, decision counts, category counts in
 fixed order, evidence coverage (`with_evidence`/`without_evidence`), issues with verified

@@ -172,7 +172,7 @@ Strictly offline report regeneration from `<state-dir>/state.json`: reconstructs
 
 ### `night-shift list [OPTIONS]`
 
-Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted by ascending issue number. Text rows show issue number, decision, category, confidence, duplicate count, and a control-character-sanitized title (or `(issue payload not stored)` for legacy records); `--json` emits a deterministic JSON object with full-snapshot decision counts and filtered rows.
+Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted by ascending issue number. Text rows show issue number, decision, category, confidence, duplicate count, and a control-character-sanitized title (or `(issue payload not stored)` for legacy records); `--json` emits a deterministic JSON object with full-snapshot decision counts and filtered rows. `--csv` emits a header row (`number,decision,category,confidence,duplicate_count,title`) and filtered rows with LF endings; text cells beginning with `=`, `+`, `-`, or `@` are prefixed with `'` to neutralize spreadsheet formula injection.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -181,6 +181,7 @@ Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted 
 | `--category <CATEGORY>` | all | Filter rows by stored category: `bug`, `enhancement`, `documentation`, `performance`, or `unknown`. |
 | `--limit <N>` | unlimited | Maximum number of filtered rows to print after `--decision`/`--category` filtering (`>= 1`). |
 | `--json` | off | Emit the list, snapshot decision counts, and `shown` after filtering as pretty-printed JSON. |
+| `--csv` | off | Emit the filtered rows as CSV (conflicts with `--json`); safer-than-default cells for formula-leading text. |
 
 ### `night-shift stats [OPTIONS]`
 

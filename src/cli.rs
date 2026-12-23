@@ -128,8 +128,12 @@ pub struct ListArgs {
     pub limit: Option<usize>,
 
     /// Print the issue list as pretty-printed JSON.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "csv")]
     pub json: bool,
+
+    /// Print the filtered issue list as CSV with a header row.
+    #[arg(long, conflicts_with = "json")]
+    pub csv: bool,
 }
 
 /// Options for the `stats` subcommand.
