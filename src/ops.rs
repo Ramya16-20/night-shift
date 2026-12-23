@@ -2118,7 +2118,13 @@ fn write_evidence_line(out: &mut String, indent: &str, ev: &Evidence, snapshot: 
         .map(|issue| issue.html_url.as_str());
     match url {
         Some(source_url) => {
-            let _ = writeln!(out, "{indent}- {}: {:?} ({source_url})", ev.field, ev.quote);
+            let _ = writeln!(
+                out,
+                "{indent}- {}: {:?} ({})",
+                ev.field,
+                ev.quote,
+                sanitize_inline_title(source_url)
+            );
         }
         None => {
             let _ = writeln!(out, "{indent}- {}: {:?}", ev.field, ev.quote);
