@@ -1055,6 +1055,142 @@ fn list_supports_category_and_limit_filters() {
 }
 
 #[test]
+fn list_supports_sorting_by_confidence_and_duplicates() {
+    let temp = TempDir::new("list-sort");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let default_text = run_cli(&["list", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(default_text.status.code(), Some(0));
+    let explicit_number = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "number",
+    ]);
+    assert_eq!(explicit_number.status.code(), Some(0));
+    assert_eq!(explicit_number.stdout, default_text.stdout);
+
+    let by_confidence = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "confidence",
+        "--json",
+    ]);
+    assert_eq!(
+        by_confidence.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&by_confidence.stderr)
+    );
+    let confidence_json: Value = serde_json::from_slice(&by_confidence.stdout).unwrap();
+    let confidence_numbers = confidence_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(confidence_numbers, vec![103, 101, 102, 104, 106, 105]);
+    assert_eq!(confidence_json["suggested"], Value::from(4));
+    assert_eq!(confidence_json["needs_review"], Value::from(1));
+    assert_eq!(confidence_json["skipped"], Value::from(1));
+
+    let top_two = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "confidence",
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(top_two.status.code(), Some(0));
+    let top_two_json: Value = serde_json::from_slice(&top_two.stdout).unwrap();
+    assert_eq!(top_two_json["shown"], Value::from(2));
+    assert_eq!(top_two_json["suggested"], Value::from(4));
+    assert_eq!(top_two_json["needs_review"], Value::from(1));
+    assert_eq!(top_two_json["skipped"], Value::from(1));
+    let top_two_numbers = top_two_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(top_two_numbers, vec![103, 101]);
+
+    let by_duplicates = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "duplicates",
+        "--json",
+    ]);
+    assert_eq!(by_duplicates.status.code(), Some(0));
+    let duplicates_json: Value = serde_json::from_slice(&by_duplicates.stdout).unwrap();
+    let duplicate_numbers = duplicates_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(duplicate_numbers, vec![102, 101, 103, 104, 105, 106]);
+    assert_eq!(
+        duplicates_json["issues"][0]["duplicate_count"],
+        Value::from(1)
+    );
+
+    let sorted_csv = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "suggested",
+        "--sort",
+        "confidence",
+        "--csv",
+    ]);
+    assert_eq!(sorted_csv.status.code(), Some(0));
+    let csv_text = String::from_utf8(sorted_csv.stdout).unwrap();
+    let csv_lines: Vec<&str> = csv_text.lines().collect();
+    assert_eq!(csv_lines.len(), 5, "{csv_text}");
+    assert_eq!(
+        csv_lines[0],
+        "number,decision,category,confidence,duplicate_count,title"
+    );
+    assert!(
+        csv_lines[1].starts_with("103,suggested,enhancement,0.84,0,"),
+        "{csv_text}"
+    );
+    assert!(
+        csv_lines[2].starts_with("101,suggested,bug,0.83,0,"),
+        "{csv_text}"
+    );
+    assert!(
+        csv_lines[3].starts_with("102,suggested,bug,0.83,1,"),
+        "{csv_text}"
+    );
+    assert!(
+        csv_lines[4].starts_with("104,suggested,documentation,0.79,0,"),
+        "{csv_text}"
+    );
+
+    let invalid = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "oldest",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+}
+
+#[test]
 fn list_supports_confidence_and_duplicate_filters() {
     let temp = TempDir::new("list-quality-filters");
     let state_dir = temp.path.join("state");

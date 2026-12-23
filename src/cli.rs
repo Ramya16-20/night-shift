@@ -145,6 +145,10 @@ pub struct ListArgs {
     #[arg(long)]
     pub with_duplicates: bool,
 
+    /// Sort filtered rows before applying `--limit` (default preserves ascending issue number).
+    #[arg(long, value_enum, value_name = "ORDER", default_value_t = ListSort::Number)]
+    pub sort: ListSort,
+
     /// Print the issue list as pretty-printed JSON.
     #[arg(long, conflicts_with = "csv")]
     pub json: bool,
@@ -152,6 +156,18 @@ pub struct ListArgs {
     /// Print the filtered issue list as CSV with a header row.
     #[arg(long, conflicts_with = "json")]
     pub csv: bool,
+}
+
+/// Row ordering for `night-shift list --sort`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum ListSort {
+    /// Ascending issue number (default; matches stored order).
+    #[default]
+    Number,
+    /// Highest stored classification confidence first, tie-breaking by issue number.
+    Confidence,
+    /// Most verified duplicate suggestions first, tie-breaking by issue number.
+    Duplicates,
 }
 
 /// Options for the `stats` subcommand.
