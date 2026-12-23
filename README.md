@@ -341,6 +341,9 @@ cargo test
 ```
 
 On Windows PowerShell, set `$env:RUSTDOCFLAGS = "-D warnings"` before `cargo doc --no-deps`.
+The same offline verification gates as the CI `check` job run via `bash scripts/check.sh`
+(Linux/macOS/Git Bash) or `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1`
+(Windows PowerShell).
 
 The local offline suite passes **168 tests** (`0` failed, `0` ignored):
 
