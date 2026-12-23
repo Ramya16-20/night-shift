@@ -1,0 +1,186 @@
+# Operations runbook
+
+This runbook covers day-to-day operation of `night-shift` for an overnight or scheduled
+read-only triage workflow. Night Shift never writes to GitHub: it fetches issues, classifies
+them, suggests duplicates, verifies evidence, and writes deterministic reports for human
+review.
+
+For the configuration schema and validation rules see [`CONFIGURATION.md`](CONFIGURATION.md).
+For the pipeline and state-file contracts see [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+## Standard workflow
+
+All commands are read-only with respect to GitHub. `--dry-run` is the expected mode for
+every command below.
+
+1. **Bootstrap configuration** (optional; defaults work without a config file):
+
+   ```sh
+   night-shift init
+   night-shift doctor --state-dir .night-shift
+   ```
+
+   `init` writes `night-shift.toml` (or `--output <PATH>`) from the bundled example, creating
+   parent directories. It refuses to overwrite an existing file unless `--force` is passed.
+
+2. **Run triage** on a fixture or repository:
+
+   ```sh
+   night-shift triage --fixture fixtures/issues.json --dry-run
+   night-shift triage --repo owner/name --dry-run
+   ```
+
+   Default outputs: `report.md` and `report.json` under `--out` (`.night-shift/out`), with
+   `state.json` and `log.jsonl` under `--state-dir` (`.night-shift`).
+
+3. **Review decisions** without re-fetching:
+
+   ```sh
+   night-shift list --state-dir .night-shift
+   night-shift explain 101 --state-dir .night-shift
+   ```
+
+4. **Regenerate reports** after review or for a different format selection:
+
+   ```sh
+   night-shift report --state-dir .night-shift --out .night-shift/out --format markdown,json,csv,html
+   ```
+
+   `report` is strictly offline: it reconstructs the morning report from saved `state.json`
+   payloads without fetching, reclassifying, or modifying `state.json` / `log.jsonl`.
+
+## Configuration precedence
+
+Resolution order is **CLI flags > config file > built-in defaults**.
+
+- `--config <PATH>` must point to an existing, valid TOML file.
+- Without `--config`, `night-shift.toml` in the current working directory is loaded if present.
+- Unknown keys and invalid values fail with exit code `1`.
+- `--format` overrides `[report].formats`; `--jobs` overrides `[performance].jobs`.
+
+Keep credentials in environment variables (`GITHUB_TOKEN`, or the variable named by
+`github.token_env`; `OPENAI_API_KEY`, or `classifier.llm.api_key_env`). Never place tokens
+in `night-shift.toml`, reports, commit history, or shell logs.
+
+## Interruptions and resume
+
+`--fail-after <N>` saves checkpoints and exits `75` after classifying `N` new issues. It is
+intended for fault-injection testing and demonstrates resume behavior:
+
+```sh
+night-shift triage --fixture fixtures/issues.json --fail-after 2 --dry-run
+night-shift triage --fixture fixtures/issues.json --dry-run
+```
+
+Re-running with the same `--state-dir` reuses verified outcomes via `content_hash` and
+`basis_hash`, and completes the run. A further replay with no input changes is idempotent:
+no new classifications are performed and reports remain byte-identical. Do not delete
+`state.json` or `log.jsonl` if you need to resume an interrupted run.
+
+`state.json` is replaced atomically (temp file in the same directory, `fsync`, rename), so
+a crash during a write must leave either the previous or the new complete snapshot. If
+someone reports a partial state file, check for stray `state.json.tmp*` files and inspect
+`log.jsonl` for the last completed event before restarting.
+
+## Watch / overnight mode
+
+```sh
+night-shift triage --repo owner/name --watch --interval 60s --duration 6h --dry-run
+```
+
+- `--watch` polls until `--cycles`, `--duration`, or Ctrl+C.
+- `--interval` accepts `ms`, `s`, `m`, `h`, or plain seconds.
+- The saved cursor/ETag is reused between cycles; unchanged GitHub responses (`304`) do not
+  create new report content.
+- Rate limits (`403`/`429`) are handled with bounded retry/backoff; check `log.jsonl` events
+  and the next run's output if a cycle is delayed.
+- `--fail-after` applies to watch cycles as well; when the limit is reached the run checkpoints
+  and exits `75`. For normal overnight runs, leave `--fail-after` unset and stop with Ctrl+C.
+
+
+
+## Exit codes
+
+| Code | Meaning |
+| ---: | --- |
+| `0` | Success, including `doctor` with only `warn` checks. |
+| `1` | Runtime, intake, config validation, incompatible/missing state, report regeneration error, missing `explain` issue, or `doctor` failure. |
+| `2` | CLI misuse (unknown flag, invalid enum/duration/cycles/jobs value, conflicting `--fixture`/`--repo`). |
+| `75` | Simulated interruption from `--fail-after <N>`. |
+
+## State directory and backup
+
+Typical contents of `--state-dir`:
+
+| File | Notes |
+| --- | --- |
+| `state.json` | Atomic checkpoint snapshot; source fingerprint, cursor/etag, per-issue `content_hash`, `basis_hash`, classification, duplicates, verified outcome, and stored issue payload. |
+| `log.jsonl` | Append-only JSON Lines event log with Unix epoch timestamps. |
+| `llm-cache.json` | Optional cache written only for successful LLM classifications when `classifier.llm.cache = true`. |
+
+Back up the whole state directory with the application stopped (or after a run completes):
+
+```sh
+cp -r .night-shift .night-shift.backup
+```
+
+To start a clean run (for example after changing classifier/duplicate configuration), use a
+new directory instead of editing `state.json` by hand:
+
+```sh
+night-shift triage --fixture fixtures/issues.json --state-dir .night-shift-next --out .night-shift-next/out --dry-run
+```
+
+### Schema and pipeline compatibility
+
+- `state.json` carries `schema_version` (currently `1`) and `pipeline_version`.
+- An incompatible `schema_version` is rejected by `triage`, `report`, `list`, `explain`, and
+  `doctor` with exit `1` and a clear message.
+- Non-default classifier/LLM/duplicate settings append `/cfg-<hash>` to `pipeline_version`;
+  reusing a checkpoint made under different settings fails with exit `1` rather than mixing
+  stale outcomes. Use a fresh `--state-dir`.
+- Records written before stored issue payloads were added have no `issue` field. `list`
+  renders them with `(issue payload not stored)`, while `report` requires payloads and exits
+  `1` listing the affected issue numbers; re-run `triage` to refresh the snapshot.
+
+## Diagnostics
+
+```sh
+night-shift doctor --config night-shift.toml --state-dir .night-shift --fixture fixtures/issues.json
+night-shift doctor --online --state-dir .night-shift
+night-shift doctor --json
+```
+
+`doctor` checks configuration, report formats, state-directory writability, state-source
+compatibility, `log.jsonl` parseability, and token env-var presence without printing secret
+values. It never creates a missing state directory. Add `--online` only when you want a
+read-only `GET <api_base>/rate_limit` connectivity check.
+
+`explain <NUMBER>` reads only `state.json` and prints the decision, category, confidence,
+verbatim evidence, duplicate suggestions, review reasons, and short content/basis hashes.
+Add `--json` for machine-readable output.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Action |
+| --- | --- | --- |
+| `configuration file ...` parse/validation error | Unknown key, invalid URL/threshold, or malformed TOML. | Fix the file; `night-shift doctor --config <PATH>` reports the same validation error. |
+| Exit `1` mentioning `schema_version` | `state.json` from an incompatible version. | Use a fresh `--state-dir` or restore a compatible backup. |
+| Exit `1` mentioning `pipeline_version` / configuration mismatch | Config changed since the checkpoint was created. | Use a fresh `--state-dir` for the new configuration. |
+| `report` exits `1` with missing stored issue payloads | Legacy `state.json` without `issue` records. | Re-run `triage` against the same source to refresh state, then retry `report`. |
+| `no state found at ...` | Commands run before any triage or wrong `--state-dir`. | Run `triage` first or pass the correct `--state-dir`. |
+| Exit `2` | CLI flag typo or invalid value. | Check `night-shift <command> --help`. |
+| Exit `75` | Expected simulated interruption from `--fail-after`. | Re-run the same command to resume. |
+| GitHub `401`/`403`/`429` or rate-limit errors | Missing/expired token, insufficient scope, or rate limit. | Verify `GITHUB_TOKEN` (or `github.token_env`), wait for reset, or reduce scope with `--since`/`--max-issues`. |
+| LLM mode falls back or routes to review | Missing key, endpoint error, invalid response, or cached response failed validation. | Check `doctor`, verify the env var and `classifier.llm` settings; `hybrid` falls back to rules, `llm` routes to review. |
+
+## Secret hygiene checklist
+
+- Tokens are read only from named environment variables and sent only to the matching
+  `https://` origin; redirects never forward `Authorization`.
+- `doctor` prints only whether a token variable is set, never its value.
+- Reports and `log.jsonl` must not contain credentials; if a token is ever pasted into a
+  config file or issue text, rotate it immediately and remove it from the file/history.
+- Do not commit `.night-shift/` or `.night-shift-demo/`; both are git-ignored.
+- When sharing diagnostic output, prefer `doctor --json` and redact repository names if
+  they are sensitive.
