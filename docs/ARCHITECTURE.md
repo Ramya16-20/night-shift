@@ -13,7 +13,7 @@ checkpointing model, concurrency semantics, and security boundaries of
 - **Evidence-first verification**: require exact verbatim substring evidence from the cited issue(s) before promoting any suggestion; route uncertain or invalid results to human review.
 - **Durable checkpoints and resume**: persist atomic snapshots (`state.json`) and append-only event logs (`log.jsonl`) so restarts skip completed work.
 - **Offline-first defaults**: run completely offline with deterministic rules and bundled fixtures; opt into live GitHub intake or LLM classification only when configured.
-- **Operator usability**: provide validated TOML configuration, `doctor` diagnostics, `explain` inspection, shell completions, and safe multi-format reports (`markdown`, `json`, `csv`, `html`).
+- **Operator usability**: provide validated TOML configuration, `init` starter config, offline `report` regeneration, `list`/`doctor`/`explain` inspection, shell completions, and safe multi-format reports (`markdown`, `json`, `csv`, `html`).
 
 ### Non-goals
 
@@ -29,7 +29,7 @@ flowchart TB
     Main["src/main.rs<br/>binary entry"] --> Run["src/lib.rs<br/>CLI dispatch"]
     Run --> CLI["src/cli.rs<br/>clap definitions"]
     Run --> Config["src/config.rs<br/>TOML & fingerprint"]
-    Run --> Ops["src/ops.rs<br/>doctor, explain, completions"]
+    Run --> Ops["src/ops.rs<br/>init, report, list, doctor, explain, completions"]
     Run --> Pipeline["src/pipeline.rs<br/>stage coordinator & watch"]
 
     Pipeline --> Intake["src/intake/<br/>fixture & github"]
@@ -56,7 +56,7 @@ Every source file under `src/`:
 | --- | --- | --- |
 | `src/main.rs` | Thin binary entry point (`#![forbid(unsafe_code)]`) | Calls `night_shift::run(std::env::args_os())` |
 | `src/lib.rs` | Library root (`#![forbid(unsafe_code)]`), top-level `run`, `execute_triage`, `analyze_issues`, `format_analysis_report` | Maps errors to exit codes `0`/`1`/`2`/`75`; exports modules |
-| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_jobs` |
+| `src/cli.rs` | `clap` CLI definitions and argument parsers | `Cli`, `Command`, `TriageArgs`, `InitArgs`, `ReportArgs`, `ListArgs`, `DecisionFilter`, `DoctorArgs`, `ExplainArgs`, `CompletionsArgs`, `parse_duration`, `parse_nonzero_usize`, `parse_jobs` |
 | `src/config.rs` | Validated TOML loading, precedence, and config fingerprinting | `Config`, `ClassifierMode`, `LlmConfig`, `DuplicatesConfig`, `GitHubConfig`, `ReportConfig`, `PerformanceConfig`, `resolve_jobs` |
 | `src/error.rs` | Typed error enums for every subsystem | `ValidationError`, `IntakeError`, `ReportError`, `StateError`, `ConfigError`, `TriageError` |
 | `src/model.rs` | Core domain data types and verbatim evidence check | `Issue`, `Category`, `EvidenceField`, `Evidence::is_verbatim_in`, `Classification`, `DuplicateSuggestion`, `validate_issues` |
@@ -69,9 +69,9 @@ Every source file under `src/`:
 | `src/duplicates.rs` | Exact incremental weighted-Jaccard inverted index | `DuplicateIndex`, `TITLE_TERM_WEIGHT` (`2.0`), `BODY_TERM_WEIGHT` (`1.0`), `DUPLICATE_THRESHOLD` (`0.35`), `MAX_DUPLICATE_SUGGESTIONS` (`3`) |
 | `src/verify.rs` | Evidence/policy verification and routing | `VerificationPolicy`, `Status`, `VerifiedIssue`, `verify_analyses_with_policy`, `MIN_CLASSIFICATION_CONFIDENCE` (`0.6`), `SKIPPED_CLOSED_REASON` |
 | `src/report.rs` | Deterministic report rendering and file writing | `MorningReport`, `ReportFormat`, `render_markdown`, `render_json`, `render_csv`, `render_html`, `write_reports_with_formats` |
-| `src/state.rs` | Atomic checkpoint persistence, SHA-256 hashing, append-only log | `StateStore`, `StateSnapshot`, `IssueRecord`, `VerifiedOutcome`, `LogEvent`, `compute_content_hash`, `compute_basis_hash` |
+| `src/state.rs` | Atomic checkpoint persistence, SHA-256 hashing, append-only log | `StateStore`, `StateSnapshot`, `IssueRecord`, `VerifiedOutcome`, `LogEvent`, `compute_content_hash`, `compute_basis_hash`, `display_source_label` |
 | `src/pipeline.rs` | Explicit pipeline stages, resume coordinator, `--jobs` pool, watch loop | `PipelinePolicy`, `PipelineConfig`, `PipelineOutcome`, `WatchConfig`, `WatchStopReason`, `INTERRUPT_EXIT_CODE` (`75`) |
-| `src/ops.rs` | Read-only operator utilities | `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
+| `src/ops.rs` | Read-only operator utilities | `run_init`, `run_report`, `ReportRun`, `run_list`, `ListEntry`, `ListOutput`, `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
 
 ## Pipeline stage contracts and invariants
 
@@ -105,7 +105,7 @@ flowchart LR
 | --- | --- | --- |
 | `schema_version` | `u32` | Currently `1` (`STATE_SCHEMA_VERSION`). |
 | `pipeline_version` | `String` | `rules-v1/dup-weighted-jaccard-v1` for default settings, or `rules-v1/dup-weighted-jaccard-v1/cfg-<16-hex>` when triage-affecting config differs from defaults. |
-| `source` | `String` | Canonical fingerprint: `fixture:<canonical-path>`, `github:<owner/name>`, or `github:<api_base>:<owner/name>` for non-default bases. |
+| `source` | `String` | Canonical fingerprint: `fixture:<canonical-path>`, `github:<owner/name>`, or `github:<api_base>:<owner/name>` for non-default bases. `display_source_label` converts this to the human-readable report/list label (`fixture <path>` or `github <owner/name>`). |
 | `cursor` | `Option<String>` | Latest `updated_at` RFC3339 cursor observed for incremental polling. |
 | `etag` | `Option<String>` | Last HTTP `ETag` sent back via `If-None-Match`. |
 | `issues` | `BTreeMap<u64, IssueRecord>` | Ordered per-issue checkpoint records keyed by issue number. |
@@ -197,8 +197,8 @@ All production code avoids panics on user or network input and propagates typed 
 
 | Exit code | Trigger |
 | ---: | --- |
-| `0` | Successful run (`triage`, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status). |
-| `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, missing `explain` issue, or `doctor` failure. |
+| `0` | Successful run (`triage`, `init`, `report`, `list`, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status). |
+| `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, missing stored issue payload for `report`, missing `explain` issue, or `doctor` failure. |
 | `2` | CLI misuse caught by `clap` (invalid flags, conflicts, bad duration/cycles/jobs). |
 | `75` | Simulated interruption from `--fail-after <N>`. |
 
@@ -213,11 +213,11 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `168` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `176` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
-| Unit tests (`src/`) | 74 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity, CLI parsing, config validation, watch loop |
+| Unit tests (`src/`) | 75 | Normalization, classification, `DuplicateIndex`, verification, report rendering/safety, state hashing/atomicity and source-label display, CLI parsing, config validation, watch loop |
 | `tests/checkpoints.rs` | 4 | Counting-classifier resume, basis invalidation, state mismatch rejection, replay byte equality |
 | `tests/cli.rs` | 16 | Help/version, flag conflicts, `--format`, `--config`, error codes, end-to-end fixture runs |
 | `tests/config.rs` | 6 | TOML discovery, precedence, unknown-key rejection, config fingerprint compatibility |
@@ -225,7 +225,7 @@ The offline test suite runs `168` tests with zero network access (mocked `HttpTr
 | `tests/fixtures.rs` | 4 | `fixtures/issues.json` schema and expected case mix |
 | `tests/intake.rs` | 11 | Fixture filtering, mocked GitHub pagination, PR filter, `304`, rate limits, origin-restricted auth |
 | `tests/llm.rs` | 3 | Mocked LLM classification, `hybrid` vs `llm` fallback, cache hit/invalidation, redaction |
-| `tests/ops.rs` | 8 | `doctor` (offline & mocked `--online`), `explain` text/JSON, `completions` |
+| `tests/ops.rs` | 15 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors, `list` filters/JSON/title sanitization, `doctor` (offline & mocked `--online`), `explain` text/JSON, `completions` |
 | `tests/perf.rs` | 6 | `DuplicateIndex` vs brute-force exactness, incremental sanity, `--jobs 2` byte equality |
 | `tests/properties.rs` | 11 | `proptest` invariants for normalization, weighted-Jaccard similarity/`DuplicateIndex`, hashing, state round-trips, CSV/HTML safety |
 | `tests/snapshots.rs` | 5 | `insta` snapshots for fixture Markdown, JSON, CSV, HTML reports and classification/duplicate summaries |

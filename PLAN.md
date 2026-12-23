@@ -41,10 +41,18 @@ Fixture demo works without credentials; restart avoids duplicate work; reports c
 - [x] **PR #15**: Optional OpenAI-compatible LLM classifier (`hybrid` / `llm` modes, prompt framing, atomic content-hash caching, verified offline with fake transport).
 - [x] **PR #16 & hardening / CI / release (`0.2.0`)**: `proptest` property tests, `insta` snapshots, edge-case tests, `docs/ARCHITECTURE.md` and ADRs `0001`-`0006`, multi-platform CI workflow (`.github/workflows/ci.yml`), `deny.toml`, release workflow (`.github/workflows/release.yml`), `docs/CI_CD.md`, version bump to `0.2.0`, and refreshed verification docs.
 
+### Post-release increments (unreleased, 2026-12-23)
+
+- [x] **PR #21**: `night-shift init [--output <PATH>] [--force]` starter configuration template command and tests.
+- [x] **PR #22**: `night-shift report [--state-dir <DIR>] [--out <DIR>] [--format <FORMAT>]` offline deterministic report regeneration from saved `state.json` (schema/payload validation, canonical source-label reconstruction).
+- [x] **PR #23**: `night-shift list [--state-dir <DIR>] [--decision suggested|needs_review|skipped] [--json]` stored decision listing with safe inline titles.
+- [x] **PR #24**: [`docs/OPERATIONS.md`](docs/OPERATIONS.md) operator runbook, linked from README and CONTRIBUTING.
+- [x] **PR #25**: Cross-platform local verification scripts (`scripts/check.sh`, `scripts/check.ps1`) mirroring CI `check` gates.
+
 ### Verification summary (`0.2.0`, 2026-12-23)
 
-- Local Windows checks (`rustc 1.100.1`): `cargo check`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`, `cargo test` (**168 passed, 0 failed, 0 ignored**), and `cargo run --quiet -- --version` (`night-shift 0.2.0`) all exit `0`.
-- Fixture demos (`--fail-after 2` exit `75`, resume, replay, `--jobs 2` byte-identical hashes, `--format markdown,json,csv,html`, `doctor`, `explain 105`, `completions bash`) captured in `docs/EVIDENCE.md`.
+- Local Windows checks (`rustc 1.100.1`): `cargo check`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`, `cargo test` (**168 passed, 0 failed, 0 ignored at the `0.2.0` release; 176 passed on the post-release tree**), and `cargo run --quiet -- --version` (`night-shift 0.2.0`) all exit `0`. The scripted gates `scripts/check.ps1` and `scripts/check.sh` also exit `0`.
+- Fixture demos (`--fail-after 2` exit `75`, resume, replay, `--jobs 2` byte-identical hashes, `--format markdown,json,csv,html`, `doctor`, `explain 105`, `completions bash`) captured in `docs/EVIDENCE.md`. Post-release ops smoke checks (`init`, `report`, `list`, `list --json`, `explain`, `doctor`) are captured in the unreleased section of `docs/EVIDENCE.md`.
 - GitHub Actions (2026-12-23): CI run [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971) passed on `main` (including OS matrix, MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov`); Release run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373) published [v0.2.0](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) with four platform archives and `SHA256SUMS-*.txt` files.
 
 ### Remaining pending external items

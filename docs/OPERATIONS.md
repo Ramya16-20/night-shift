@@ -47,7 +47,10 @@ every command below.
    ```
 
    `report` is strictly offline: it reconstructs the morning report from saved `state.json`
-   payloads without fetching, reclassifying, or modifying `state.json` / `log.jsonl`.
+   payloads without fetching, reclassifying, or modifying `state.json` / `log.jsonl`. The
+   `Source` line is rebuilt from the canonical stored fingerprint (`fixture <absolute path>`
+   or `github <owner/name>`), so relative `--fixture` runs are normalized to their absolute
+   path while GitHub sources and absolute fixture paths reproduce the original report bytes.
 
 ## Configuration precedence
 

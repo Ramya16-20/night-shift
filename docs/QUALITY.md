@@ -1,11 +1,14 @@
 # Quality Checks and Limitations
 
 This document records the quality checks actually executed locally for
-`night-shift` `0.2.0` (as of **2026-12-23**), the checks that are **not**
-available or executed in this environment, and known project limitations.
-See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs and per-target test
-counts, and [`CI_CD.md`](CI_CD.md) for the GitHub Actions workflows and
-dependency policy.
+`night-shift` on `main` after the post-`0.2.0` operator additions (as of
+**2026-12-23**), the checks that are **not** available or executed in this
+environment, and known project limitations. The `v0.2.0` release itself was
+validated with `168` tests; the current tree adds the `init`, `report`, and
+`list` commands plus integration tests and a `display_source_label` unit test
+for **176** tests total. See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs
+and per-target test counts, and [`CI_CD.md`](CI_CD.md) for the GitHub Actions
+workflows and dependency policy.
 
 ## Toolchain used locally
 
@@ -23,11 +26,12 @@ dependencies and test-only dev-dependency `proptest 1.12.0` (which declares
 locally, but the GitHub Actions `msrv` job passed on `1.88.0` on 2026-12-23
 (see below).
 
-## Checks executed locally (`0.2.0`, 2026-12-23)
+## Checks executed locally (unreleased `main`, 2026-12-23)
 
 All commands below were run with `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"`
 and exited with code `0` (see [`EVIDENCE.md`](EVIDENCE.md) for full captured
-outputs):
+outputs). The same gates also pass via `scripts/check.ps1` (Windows) and
+`scripts/check.sh` (Linux/macOS/Git Bash):
 
 | Check | Exact command | Result |
 | --- | --- | --- |
@@ -36,8 +40,23 @@ outputs):
 | Formatting | `cargo fmt --check` | Pass (exit `0`) |
 | Lints | `cargo clippy --all-targets -- -D warnings` | Pass (exit `0`) |
 | Documentation | `$env:RUSTDOCFLAGS = "-D warnings"; cargo doc --no-deps` | Pass (exit `0`) |
-| Tests | `cargo test` | Pass (exit `0`; **168 passed, 0 failed, 0 ignored**) |
+| Tests | `cargo test` | Pass (exit `0`; **176 passed, 0 failed, 0 ignored**) |
 | Version CLI | `cargo run --quiet -- --version` | Pass (`night-shift 0.2.0`) |
+| Local gate script (Windows) | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | Pass (exit `0`; all four gates) |
+| Local gate script (Git Bash) | `bash scripts/check.sh` / `bash -n scripts/check.sh` | Pass (exit `0`; syntax check and full gates) |
+
+### Post-`0.2.0` operator additions (unreleased)
+
+- `night-shift init` (starter config template from `night-shift.example.toml`,
+  parent-directory creation, overwrite protection via `--force`).
+- `night-shift report` (offline deterministic report regeneration from saved
+  `state.json`, `[report].formats`/`--format` precedence, schema and stored
+  issue-payload validation, canonical source-label reconstruction).
+- `night-shift list` (stored decisions sorted by issue number, optional
+  `--decision suggested|needs_review|skipped` filter, `--json`, full-snapshot
+  counts, control-character-safe inline titles, legacy-payload fallback).
+- Integration tests in `tests/ops.rs` grew from 8 to 15; lib unit tests grew
+  from 74 to 75; `docs/OPERATIONS.md` and `scripts/check.{sh,ps1}` were added.
 
 ### Test suite hardening (`0.2.0`)
 
