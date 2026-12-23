@@ -284,6 +284,10 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "RFC3339", value_parser = parse_history_since)]
     pub until: Option<u64>,
 
+    /// Only include events whose rendered summary contains this text (case-insensitive).
+    #[arg(long, value_name = "TEXT")]
+    pub search: Option<String>,
+
     /// Only include these event types in the recent list (comma-separated or repeated).
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub event: Vec<HistoryEventFilter>,
@@ -816,6 +820,8 @@ mod tests {
             "2023-11-14T22:13:20Z",
             "--until",
             "2023-11-14T22:30:00Z",
+            "--search",
+            "rate",
             "--event",
             "run_started,run_completed",
             "--event",
@@ -834,6 +840,7 @@ mod tests {
         assert_eq!(args.limit, Some(7));
         assert_eq!(args.since, Some(1_700_000_000));
         assert_eq!(args.until, Some(1_700_001_000));
+        assert_eq!(args.search.as_deref(), Some("rate"));
         assert_eq!(
             args.event,
             vec![
@@ -859,6 +866,7 @@ mod tests {
         assert_eq!(default_args.limit, None);
         assert_eq!(default_args.since, None);
         assert_eq!(default_args.until, None);
+        assert_eq!(default_args.search, None);
         assert!(default_args.event.is_empty());
         assert!(default_args.fail_on_event.is_empty());
 
