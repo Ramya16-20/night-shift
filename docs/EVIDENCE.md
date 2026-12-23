@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#62)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#63)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#62 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#63 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **218 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **219 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 44 | 0 | 0 |
+| `tests/ops.rs` | 45 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,15 +42,17 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **218** | **0** | **0** |
+| **Total** | **219** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
-GitHub Actions CI on `main` run [`51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760)
-(commit `2373dea`, 214-test tree) completed with `success`; all jobs passed:
+GitHub Actions CI on `main` run [`51322773465`](https://github.com/Ramya16-20/night-shift/actions/runs/51322773465)
+(commit `3030f32`, 216-test tree) completed with `success`; all jobs passed:
 `fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`,
 `test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`,
 `Coverage (llvm-cov)`, and `cargo-deny`. Earlier runs
+[`51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760)
+(commit `2373dea`, 214-test tree),
 [`51314263744`](https://github.com/Ramya16-20/night-shift/actions/runs/51314263744)
 (commit `6659e40`, 212-test tree),
 [`51311837792`](https://github.com/Ramya16-20/night-shift/actions/runs/51311837792)
@@ -212,6 +214,60 @@ issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)
 source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
 issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
 #101   suggested    bug           0.83  dup=0  Crash when saving a filtered report
+```
+
+`list --state-dir $tmp\state --with-reasons` (exit `0`; only issues with stored review reasons) and `--without-reasons --json` (exit `0`; four suggested issues have none):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)
+#105   needs_review unknown       0.17  dup=0  It broke again
+#106   skipped      performance   0.78  dup=0  Triage run takes several minutes on large repositories
+```
+
+```json
+{
+  "source": "fixture C:\\Users\\DELL\\OneDrive\\Desktop\\Night Shift\\fixtures\\issues.json",
+  "total_issues": 6,
+  "shown": 4,
+  "suggested": 4,
+  "needs_review": 1,
+  "skipped": 1,
+  "issues": [
+    {
+      "number": 101,
+      "decision": "suggested",
+      "category": "bug",
+      "confidence": 0.8276,
+      "duplicate_count": 0,
+      "title": "Crash when saving a filtered report"
+    },
+    {
+      "number": 102,
+      "decision": "suggested",
+      "category": "bug",
+      "confidence": 0.8276,
+      "duplicate_count": 1,
+      "title": "App crashes saving report with Overdue filter"
+    },
+    {
+      "number": 103,
+      "decision": "suggested",
+      "category": "enhancement",
+      "confidence": 0.8387,
+      "duplicate_count": 0,
+      "title": "Add CSV export for the morning report"
+    },
+    {
+      "number": 104,
+      "decision": "suggested",
+      "category": "documentation",
+      "confidence": 0.7929,
+      "duplicate_count": 0,
+      "title": "README quickstart has the wrong binary name"
+    }
+  ]
+}
 ```
 
 `list --state-dir $tmp\state --without-evidence --json` (exit `0`; only issue with no stored evidence citations) and `--with-evidence --decision suggested --limit 2` (exit `0`; evidence filter combined with decision and limit):

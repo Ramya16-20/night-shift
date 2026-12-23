@@ -1832,6 +1832,120 @@ fn list_filters_by_evidence_presence() {
 }
 
 #[test]
+fn list_filters_by_review_reason_presence() {
+    let temp = TempDir::new("list-reasons");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    let without = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-reasons",
+        "--json",
+    ]);
+    assert_eq!(
+        without.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&without.stderr)
+    );
+    let without_json: Value = serde_json::from_slice(&without.stdout).unwrap();
+    assert_eq!(without_json["shown"], Value::from(4));
+    let numbers = without_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers, vec![101, 102, 103, 104]);
+    assert_eq!(without_json["total_issues"], Value::from(6));
+    assert_eq!(without_json["suggested"], Value::from(4));
+    assert_eq!(without_json["needs_review"], Value::from(1));
+    assert_eq!(without_json["skipped"], Value::from(1));
+
+    let with = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-reasons",
+    ]);
+    assert_eq!(with.status.code(), Some(0));
+    let with_text = String::from_utf8(with.stdout).unwrap();
+    assert!(
+        with_text.contains("issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)"),
+        "{with_text}"
+    );
+    assert!(with_text.contains("#105"), "{with_text}");
+    assert!(with_text.contains("#106"), "{with_text}");
+    assert!(!with_text.contains("#101"), "{with_text}");
+
+    // Filters combine with decision, sorting, and limit while keeping full counts.
+    let needs_review = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-reasons",
+        "--decision",
+        "needs_review",
+        "--json",
+    ]);
+    assert_eq!(needs_review.status.code(), Some(0));
+    let needs_review_json: Value = serde_json::from_slice(&needs_review.stdout).unwrap();
+    assert_eq!(needs_review_json["shown"], Value::from(1));
+    assert_eq!(needs_review_json["issues"][0]["number"], Value::from(105));
+
+    let sorted = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--without-reasons",
+        "--sort",
+        "confidence",
+        "--limit",
+        "2",
+        "--csv",
+    ]);
+    assert_eq!(sorted.status.code(), Some(0));
+    let sorted_csv = String::from_utf8(sorted.stdout).unwrap();
+    let lines: Vec<&str> = sorted_csv.lines().collect();
+    assert_eq!(lines.len(), 3, "{sorted_csv}");
+    assert!(lines[1].starts_with("103,"), "{sorted_csv}");
+    assert!(lines[2].starts_with("101,"), "{sorted_csv}");
+
+    let none = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-reasons",
+        "--search",
+        "Crash",
+        "--json",
+    ]);
+    assert_eq!(none.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert_eq!(none_json["shown"], Value::from(0));
+    assert_eq!(none_json["issues"], serde_json::json!([]));
+
+    let conflict = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--with-reasons",
+        "--without-reasons",
+    ]);
+    assert_eq!(conflict.status.code(), Some(2));
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_sanitizes_control_characters_and_handles_missing_issue_payloads() {
     let temp = TempDir::new("list-legacy");
     let state_dir = temp.path.join("state");
