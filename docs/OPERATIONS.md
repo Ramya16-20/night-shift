@@ -231,7 +231,9 @@ emitting the same summary and per-issue fields. Neither `list`, `stats`, `diff`,
 modifies `state.json` or `log.jsonl`; both snapshots may point at the same directory to verify
 stability. For CI-style gates, `stats --fail-if-needs-review` exits `3` after printing
 normal output when any issue needs review, `stats --fail-if-empty` exits `3` after printing
-normal output when the snapshot contains zero issues (both stats gates may be combined), and
+normal output when the snapshot contains zero issues, and
+`stats --fail-if-missing-evidence` exits `3` after printing normal output when any issue has
+no classification evidence citations (all stats gates may be combined), and
 `diff --fail-on-change` exits `3` after
 printing normal output when issues were added, removed, or changed. Add `--change added`
 (or `removed`/`changed`) to `diff` to limit per-issue rows to one kind; summary counts still

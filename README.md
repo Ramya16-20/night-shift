@@ -8,7 +8,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`215` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760) (commit `2373dea`, 214-test tree; earlier 212-test run `51314263744`, 211-test run `51311837792`, 203-test run `51299979784`, and 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
+> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`216` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51319153760`](https://github.com/Ramya16-20/night-shift/actions/runs/51319153760) (commit `2373dea`, 214-test tree; earlier 212-test run `51314263744`, 211-test run `51311837792`, 203-test run `51299979784`, and 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 
@@ -206,6 +206,7 @@ Offline aggregate view of `<state-dir>/state.json`: total issues, decision count
 | `--json` | off | Emit counts, categories, source, schema/pipeline versions as pretty-printed JSON. |
 | `--fail-if-needs-review` | off | Print normal output, then exit with code `3` when any issue has `needs_review` status. |
 | `--fail-if-empty` | off | Print normal output, then exit with code `3` when the snapshot contains zero issues. |
+| `--fail-if-missing-evidence` | off | Print normal output, then exit with code `3` when any issue has no classification evidence citations. |
 
 ### `night-shift diff [OPTIONS]`
 
@@ -288,7 +289,7 @@ Generates shell completion scripts to stdout for `bash`, `zsh`, `fish`, `powersh
 | `0` | Success (`triage`, `explain`, `completions`, `--help`/`--version`, or `doctor` with no `fail` checks; `warn` still exits `0` unless `--fail-on-warn` is set). |
 | `1` | Runtime, intake, config validation, incompatible state, missing `explain` issue, or `doctor` failure. |
 | `2` | CLI misuse (unknown flag, invalid duration/cycles/jobs value, conflicting `--fixture`/`--repo`). |
-| `3` | Policy gate failed (`stats --fail-if-needs-review`/`--fail-if-empty`, `diff --fail-on-change`, `report --check`, `history --fail-on-event`, `doctor --fail-on-warn`); normal output is printed first. |
+| `3` | Policy gate failed (`stats --fail-if-needs-review`/`--fail-if-empty`/`--fail-if-missing-evidence`, `diff --fail-on-change`, `report --check`, `history --fail-on-event`, `doctor --fail-on-warn`); normal output is printed first. |
 | `75` | Simulated interruption triggered by `--fail-after <N>`. |
 
 ## Configuration
@@ -422,10 +423,10 @@ The same offline verification gates as the CI `check` job run via `bash scripts/
 (Linux/macOS/Git Bash) or `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1`
 (Windows PowerShell).
 
-The local offline suite passes **215 tests** (`0` failed, `0` ignored):
+The local offline suite passes **216 tests** (`0` failed, `0` ignored):
 
 - Unit tests (`src/` / `lib`): **87**
-- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (42), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
+- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (43), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
 
 CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-privilege (`contents: read`) checks across `ubuntu-latest`, `windows-latest`, and `macos-latest`: formatting/clippy/doc/test (`check`), OS matrix tests (`test-matrix`), Rust `1.88.0` MSRV (`msrv`), `cargo-llvm-cov` LCOV artifact (`coverage`), and `cargo-deny` (`deny` reading [`deny.toml`](deny.toml)). Tag-triggered release builds with SHA-256 checksums are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml); the `v0.2.0` tag run published `night-shift-0.2.0-*` archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, plus `SHA256SUMS-*.txt` files, in the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0). All CI jobs and the release publish job completed successfully on GitHub Actions on 2026-12-23. See [`docs/CI_CD.md`](docs/CI_CD.md) for full details, [`docs/QUALITY.md`](docs/QUALITY.md) and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) for `0.2.0` checks and captured evidence, and [`docs/DEMOS.md`](docs/DEMOS.md) for historical `0.1.0` demo transcripts.
 

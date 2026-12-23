@@ -34,7 +34,7 @@ respect to `state.json` and `log.jsonl`, and never contact GitHub:
   file when explicitly requested, and `doctor` checks readiness.
 
 Policy gates print normal output first and then exit with code `3`:
-`stats --fail-if-needs-review`, `stats --fail-if-empty`,
+`stats --fail-if-needs-review`, `stats --fail-if-empty`, `stats --fail-if-missing-evidence`,
 `diff --fail-on-change`, `report --check`, `history --fail-on-event`, and
 `doctor --fail-on-warn` (warnings only; fatal checks still exit `1`).
 Runtime, validation, incompatible-state, and integrity failures exit `1`
