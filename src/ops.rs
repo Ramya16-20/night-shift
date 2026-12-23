@@ -510,6 +510,11 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
                 continue;
             }
         }
+        if let Some(max_confidence) = args.max_confidence {
+            if record.classification.confidence > max_confidence {
+                continue;
+            }
+        }
         let min_duplicates = args
             .min_duplicates
             .unwrap_or(usize::from(args.with_duplicates));
