@@ -166,7 +166,9 @@ without reading or writing state, and never prints secret values (only env-var n
 recomputed `content_hash` from stored payloads, and the ascending `basis_hash` chain.
 Legacy records without stored payloads are counted in `without_payload` and skip the
 payload hash check. It prints `valid: false` with error rows and exits `1` when corruption
-is detected, without modifying state or logs.
+is detected, without modifying state or logs. Add `--strict` to treat legacy
+records without stored issue payloads as `missing_payload` errors (exit `1`),
+which is useful before gating CI on full payload coverage.
 
 `history` parses `log.jsonl` offline, summarizes event counts by type, and lists the most
 recent events newest-first (`--limit`, default 20) with control-character-sanitized

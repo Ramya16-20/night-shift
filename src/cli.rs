@@ -224,6 +224,10 @@ pub struct VerifyStateArgs {
     #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
     pub state_dir: PathBuf,
 
+    /// Treat records without stored issue payloads as integrity errors (exit 1).
+    #[arg(long)]
+    pub strict: bool,
+
     /// Print the verification report as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,

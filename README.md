@@ -222,11 +222,12 @@ Loads and validates the effective configuration (defaults merged with `night-shi
 
 ### `night-shift verify-state [OPTIONS]`
 
-Offline integrity check of `<state-dir>/state.json`: validates schema version, checks each record number matches its map key and stored issue number, recomputes `content_hash` from stored issue payloads where present, and recomputes the ordered `basis_hash` chain over earlier records' `content_hash` values. Legacy records without stored payloads are counted under `without_payload` and skip the payload hash check without failing. Prints a report and exits `0` when valid; exits `1` after printing the report when any integrity error exists. Never modifies state or logs.
+Offline integrity check of `<state-dir>/state.json`: validates schema version, checks each record number matches its map key and stored issue number, recomputes `content_hash` from stored issue payloads where present, and recomputes the ordered `basis_hash` chain over earlier records' `content_hash` values. Legacy records without stored payloads are counted under `without_payload` and skip the payload hash check without failing, unless `--strict` is set, in which case each is reported as a `missing_payload` error. Prints a report and exits `0` when valid; exits `1` after printing the report when any integrity error exists. Never modifies state or logs.
 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--state-dir <DIR>` | `.night-shift` | Directory containing saved `state.json`. |
+| `--strict` | off | Treat records without stored issue payloads as integrity errors (`missing_payload`, exit `1`). |
 | `--json` | off | Emit the verification report (validity, counts, and errors) as pretty-printed JSON. |
 
 ### `night-shift history [OPTIONS]`
