@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Refreshed test counts and post-release documentation for the unreleased `init`/`report`/`list` commands, operations runbook, and verification scripts (`README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md` unreleased section, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/OPERATIONS.md`, `docs/CI_CD.md`, `PLAN.md`); clarified that `report` rebuilds the `Source` label from the canonical fingerprint (relative fixture paths normalize to absolute paths).
 - Updated `README.md`, `docs/CI_CD.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `PLAN.md`, and `CONTRIBUTING.md` with verified remote CI, `v0.2.0` release, MSRV `1.88.0`, `cargo-deny`, and coverage results.
 
 ## [0.2.0] - 2026-12-23
