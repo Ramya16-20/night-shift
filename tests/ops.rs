@@ -4063,6 +4063,166 @@ fn history_filters_recent_events_by_time_window() {
 }
 
 #[test]
+fn history_excludes_watch_cycle_events_from_recent_list() {
+    let temp = TempDir::new("history-exclude-cycle");
+    let state_dir = temp.path.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let log = [
+        serde_json::json!({
+            "event": "run_started",
+            "timestamp": 1700000100u64,
+            "source": "fixture:log.json"
+        }),
+        serde_json::json!({
+            "event": "cycle_started",
+            "timestamp": 1700000200u64,
+            "cycle": 1usize,
+            "source": "fixture:log.json"
+        }),
+        serde_json::json!({
+            "event": "cycle_completed",
+            "timestamp": 1700000300u64,
+            "cycle": 1usize,
+            "issues_fetched": 1usize,
+            "processed": 1usize,
+            "reused": 0usize,
+            "duplicates_recomputed": 0usize,
+            "not_modified": false
+        }),
+        serde_json::json!({
+            "event": "rate_limited",
+            "timestamp": 1700000400u64,
+            "cycle": 2usize,
+            "status": 403,
+            "requested_wait_ms": 5000u64,
+            "wait_ms": 1000u64,
+            "capped": true,
+            "message": "slow down"
+        }),
+        serde_json::json!({
+            "event": "cycle_completed",
+            "timestamp": 1700000500u64,
+            "cycle": 2usize,
+            "issues_fetched": 0usize,
+            "processed": 0usize,
+            "reused": 0usize,
+            "duplicates_recomputed": 0usize,
+            "not_modified": true
+        }),
+    ];
+    let log_text = format!(
+        "{}\n",
+        log.iter()
+            .map(|event| serde_json::to_string(event).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    fs::write(state_dir.join(LOG_FILE), &log_text).unwrap();
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let excluded = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-cycle",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(
+        excluded.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&excluded.stderr)
+    );
+    let excluded_json: Value = serde_json::from_slice(&excluded.stdout).unwrap();
+    // Full-log totals and counts remain unchanged by recent-list exclusions.
+    assert_eq!(excluded_json["total_events"], Value::from(5));
+    assert_eq!(excluded_json["counts"].as_array().unwrap().len(), 4);
+    let events = excluded_json["events"].as_array().unwrap();
+    assert_eq!(events.len(), 3, "{excluded_json}");
+    assert!(events
+        .iter()
+        .all(|entry| !entry["summary"].as_str().unwrap().contains("cycle=2")));
+
+    // Exclusion wins over inclusion for the same cycle.
+    let both = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--cycle",
+        "2",
+        "--exclude-cycle",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(both.status.code(), Some(0));
+    let both_json: Value = serde_json::from_slice(&both.stdout).unwrap();
+    assert_eq!(both_json["events"], serde_json::json!([]));
+
+    // Limit applies after exclusions; unrelated exclusions leave all events visible.
+    let limited = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-cycle",
+        "2",
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(limited.status.code(), Some(0));
+    let limited_json: Value = serde_json::from_slice(&limited.stdout).unwrap();
+    let limited_events = limited_json["events"].as_array().unwrap();
+    assert_eq!(limited_events.len(), 2);
+    assert!(limited_events
+        .iter()
+        .all(|entry| !entry["summary"].as_str().unwrap().contains("cycle=2")));
+
+    let unrelated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-cycle",
+        "9",
+        "--json",
+    ]);
+    assert_eq!(unrelated.status.code(), Some(0));
+    let unrelated_json: Value = serde_json::from_slice(&unrelated.stdout).unwrap();
+    assert_eq!(unrelated_json["events"].as_array().unwrap().len(), 5);
+
+    // The gate still inspects the full log even when the excluded cycle is gated.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-cycle",
+        "2",
+        "--fail-on-event",
+        "rate_limited",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 5"), "{gated_text}");
+    assert!(gated_text.contains("recent (3):"), "{gated_text}");
+
+    let invalid = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-cycle",
+        "0",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+
+    assert_eq!(
+        fs::read(state_dir.join(LOG_FILE)).unwrap(),
+        log_before,
+        "history must not modify the log"
+    );
+}
+
+#[test]
 fn history_excludes_issue_linked_events_from_recent_list() {
     let temp = TempDir::new("history-exclude-issue");
     let state_dir = temp.path.join("state");

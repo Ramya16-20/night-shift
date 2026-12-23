@@ -358,6 +358,10 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub cycle: Option<usize>,
 
+    /// Exclude watch-cycle events for this watch cycle number (`>= 1`) from the recent list.
+    #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
+    pub exclude_cycle: Option<usize>,
+
     /// Only include these event types in the recent list (comma-separated or repeated).
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub event: Vec<HistoryEventFilter>,
@@ -1070,6 +1074,8 @@ mod tests {
             "106",
             "--cycle",
             "2",
+            "--exclude-cycle",
+            "3",
             "--event",
             "run_started,run_completed",
             "--event",
@@ -1094,6 +1100,7 @@ mod tests {
         assert_eq!(args.issue, Some(103));
         assert_eq!(args.exclude_issue, Some(106));
         assert_eq!(args.cycle, Some(2));
+        assert_eq!(args.exclude_cycle, Some(3));
         assert_eq!(
             args.event,
             vec![
@@ -1130,6 +1137,7 @@ mod tests {
         assert_eq!(default_args.issue, None);
         assert_eq!(default_args.exclude_issue, None);
         assert_eq!(default_args.cycle, None);
+        assert_eq!(default_args.exclude_cycle, None);
         assert!(default_args.event.is_empty());
         assert!(default_args.exclude_event.is_empty());
         assert!(default_args.fail_on_event.is_empty());
@@ -1153,6 +1161,10 @@ mod tests {
             assert!(
                 Cli::try_parse_from(["night-shift", "history", "--cycle", bad]).is_err(),
                 "expected invalid --cycle value '{bad}' to fail"
+            );
+            assert!(
+                Cli::try_parse_from(["night-shift", "history", "--exclude-cycle", bad]).is_err(),
+                "expected invalid --exclude-cycle value '{bad}' to fail"
             );
         }
         for bad in ["1969-12-31T23:59:59Z", "yesterday"] {

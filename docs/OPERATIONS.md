@@ -181,11 +181,13 @@ list by case-insensitive substring match against rendered summaries, `--issue <N
 limits it to issue-linked events (`issue_processed`/`checkpoint_saved`) for that issue
 number, `--exclude-issue <N>` removes those issue-linked events for that number from the
 recent list and wins over `--issue`, and `--cycle <N>` (`>= 1`) limits it to watch-cycle events
-(`cycle_started`/`cycle_completed`/`rate_limited`) for that cycle; `--exclude-event
+(`cycle_started`/`cycle_completed`/`rate_limited`) for that cycle; `--exclude-cycle <N>`
+removes those watch-cycle events for that cycle number from the recent list and wins
+over `--cycle`; `--exclude-event
 <EVENT>` (comma-separated or repeated) removes matching event types from the recent list
 and wins over `--event`. All combine with other filters. `--fail-on-event <EVENT>` (comma-separated or repeated) is a CI gate that checks the full
 log and exits `3` after printing output when any matching event type is present, regardless
-of `--event`/`--exclude-event`/`--since`/`--until`/`--search`/`--issue`/`--exclude-issue`/`--cycle`/`--limit` filters; it is useful for failing pipelines on `rate_limited` or
+of `--event`/`--exclude-event`/`--since`/`--until`/`--search`/`--issue`/`--exclude-issue`/`--cycle`/`--exclude-cycle`/`--limit` filters; it is useful for failing pipelines on `rate_limited` or
 `run_interrupted` logs.
 Malformed lines fail with the 1-based line number.
 
