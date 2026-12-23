@@ -510,7 +510,10 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
                 continue;
             }
         }
-        if args.with_duplicates && record.verified.duplicates.is_empty() {
+        let min_duplicates = args
+            .min_duplicates
+            .unwrap_or(usize::from(args.with_duplicates));
+        if record.verified.duplicates.len() < min_duplicates {
             continue;
         }
 
