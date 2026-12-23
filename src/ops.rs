@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{
     CategoryFilter, ChangeFilter, Cli, CompletionsArgs, ConfigArgs, DecisionFilter, DiffArgs,
-    DoctorArgs, ExplainArgs, HistoryArgs, InitArgs, ListArgs, ReportArgs, StatsArgs,
+    DoctorArgs, ExplainArgs, HistoryArgs, InitArgs, ListArgs, ListSort, ReportArgs, StatsArgs,
     VerifyStateArgs,
 };
 use crate::config::Config;
@@ -434,6 +434,8 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         }
     }
 
+    let mut entries: Vec<ListEntry> = Vec::new();
+
     for (&number, record) in &snapshot.issues {
         let matches_filter = match args.decision {
             None => true,
@@ -472,12 +474,7 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
             continue;
         }
 
-        if args.limit.is_some_and(|limit| output.issues.len() >= limit) {
-            break;
-        }
-
-        output.shown += 1;
-        output.issues.push(ListEntry {
+        entries.push(ListEntry {
             number,
             decision: decision_label(record.verified.status),
             category: record.classification.category.as_str(),
@@ -486,6 +483,26 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
             title: record.issue.as_ref().map(|issue| issue.title.clone()),
         });
     }
+
+    match args.sort {
+        ListSort::Number => {}
+        ListSort::Confidence => entries.sort_by(|a, b| {
+            b.confidence
+                .total_cmp(&a.confidence)
+                .then_with(|| a.number.cmp(&b.number))
+        }),
+        ListSort::Duplicates => entries.sort_by(|a, b| {
+            b.duplicate_count
+                .cmp(&a.duplicate_count)
+                .then_with(|| a.number.cmp(&b.number))
+        }),
+    }
+
+    if let Some(limit) = args.limit {
+        entries.truncate(limit);
+    }
+    output.shown = entries.len();
+    output.issues = entries;
 
     if args.json {
         let mut json = serde_json::to_string_pretty(&output)
