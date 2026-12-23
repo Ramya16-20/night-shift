@@ -168,7 +168,13 @@ impl DoctorReport {
     pub fn render_text(&self) -> String {
         let mut out = String::new();
         for check in &self.checks {
-            let _ = writeln!(out, "[{}] {}: {}", check.status, check.name, check.detail);
+            let _ = writeln!(
+                out,
+                "[{}] {}: {}",
+                check.status,
+                sanitize_inline_title(&check.name),
+                sanitize_inline_title(&check.detail)
+            );
         }
         out
     }
@@ -2572,6 +2578,43 @@ mod tests {
         assert_eq!(
             history_text,
             "log: /tmp/log.jsonl\ntotal_events: 3\ncount rate_limited: 2\ncount run_started: 1\nrecent (1):\n42 run_started source=fixture\n"
+        );
+    }
+
+    #[test]
+    fn doctor_report_text_sanitizes_control_characters_but_json_preserves_them() {
+        let report = DoctorReport::from_checks(vec![
+            DoctorCheck::new(
+                "config",
+                CheckStatus::Ok,
+                "source=cfg\u{1b}[31m\nfake detail",
+            ),
+            DoctorCheck::new("state", CheckStatus::Warn, "path\r\nnext\tcol"),
+        ]);
+        assert!(report.ok);
+
+        let text = report.render_text();
+        assert!(
+            !text.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "control character leaked: {text:?}"
+        );
+        assert_eq!(text.lines().count(), 2, "{text:?}");
+        assert!(
+            text.contains("[ok] config: source=cfg [31m fake detail"),
+            "{text:?}"
+        );
+        assert!(text.contains("[warn] state: path  next col"), "{text:?}");
+
+        // JSON output escapes and preserves the raw stored details.
+        let json = report.render_json().expect("valid doctor JSON");
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            parsed["checks"][0]["detail"],
+            serde_json::Value::from("source=cfg\u{1b}[31m\nfake detail")
+        );
+        assert_eq!(
+            parsed["checks"][1]["detail"],
+            serde_json::Value::from("path\r\nnext\tcol")
         );
     }
 }
