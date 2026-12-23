@@ -100,13 +100,18 @@ On 2026-12-23 the annotated tag `v0.2.0` triggered release run [`51257709373`](h
 Run the core CI checks locally before opening a PR:
 
 ```sh
+# One-command equivalent of the CI `check` job (fmt, clippy, doc, test)
+bash scripts/check.sh
+
+# Or run each step directly:
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked
 cargo test --locked
 ```
 
-On Windows PowerShell (if Cargo is not on `PATH`):
+On Windows PowerShell, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1`
+or run the steps directly (if Cargo is not on `PATH`):
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"

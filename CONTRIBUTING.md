@@ -18,6 +18,9 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 Run these before opening a pull request. All commands must exit with code `0`:
 
 ```sh
+# One-command equivalent of the CI `check` job (fmt, clippy, doc, test)
+bash scripts/check.sh
+
 # Build
 cargo build --locked
 
@@ -39,6 +42,13 @@ In Windows PowerShell, set `RUSTDOCFLAGS` before running `cargo doc`:
 ```powershell
 $env:RUSTDOCFLAGS = "-D warnings"
 cargo doc --no-deps --locked
+```
+
+Or run the equivalent convenience script (passes `-D warnings` to clippy and rustdoc and
+fails on the first non-zero exit code; use `-SkipDoc` / `-SkipTests` to skip steps):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1
 ```
 
 Optional CI equivalents (if the corresponding tools are installed locally):
