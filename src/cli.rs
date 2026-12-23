@@ -137,6 +137,14 @@ pub struct ListArgs {
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub limit: Option<usize>,
 
+    /// Only list issues whose stored confidence is at least this value (0.0..=1.0).
+    #[arg(long, value_name = "CONFIDENCE", value_parser = parse_confidence)]
+    pub min_confidence: Option<f64>,
+
+    /// Only list issues with at least one verified duplicate suggestion.
+    #[arg(long)]
+    pub with_duplicates: bool,
+
     /// Print the issue list as pretty-printed JSON.
     #[arg(long, conflicts_with = "csv")]
     pub json: bool,
@@ -441,6 +449,20 @@ pub fn parse_jobs(input: &str) -> Result<usize, String> {
     Ok(value)
 }
 
+/// Parse a confidence threshold in `0.0..=1.0` (used for `--min-confidence`).
+pub fn parse_confidence(input: &str) -> Result<f64, String> {
+    let value: f64 = input
+        .trim()
+        .parse()
+        .map_err(|_| format!("invalid confidence '{input}': expected a number in 0.0..=1.0"))?;
+    if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+        return Err(format!(
+            "invalid confidence '{input}': expected a number in 0.0..=1.0"
+        ));
+    }
+    Ok(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,6 +525,18 @@ mod tests {
         assert_eq!(parse_jobs("64").unwrap(), 64);
         for bad in ["65", "100", "-1", "", "abc", "1.5"] {
             assert!(parse_jobs(bad).is_err(), "expected '{bad}' to fail");
+        }
+    }
+
+    #[test]
+    fn parse_confidence_accepts_unit_interval_and_rejects_out_of_range() {
+        assert_eq!(parse_confidence("0").unwrap(), 0.0);
+        assert_eq!(parse_confidence("0.0").unwrap(), 0.0);
+        assert_eq!(parse_confidence("0.5").unwrap(), 0.5);
+        assert_eq!(parse_confidence("1").unwrap(), 1.0);
+        assert_eq!(parse_confidence(" 0.75 ").unwrap(), 0.75);
+        for bad in ["-0.1", "1.1", "NaN", "inf", "-inf", "", "abc"] {
+            assert!(parse_confidence(bad).is_err(), "expected '{bad}' to fail");
         }
     }
 }

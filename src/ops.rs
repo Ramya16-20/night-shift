@@ -461,6 +461,15 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
             continue;
         }
 
+        if let Some(min_confidence) = args.min_confidence {
+            if record.classification.confidence < min_confidence {
+                continue;
+            }
+        }
+        if args.with_duplicates && record.verified.duplicates.is_empty() {
+            continue;
+        }
+
         if args.limit.is_some_and(|limit| output.issues.len() >= limit) {
             break;
         }
