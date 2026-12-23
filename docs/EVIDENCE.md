@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#75)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#76)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#75 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#76 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **231 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **232 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 57 | 0 | 0 |
+| `tests/ops.rs` | 58 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **231** | **0** | **0** |
+| **Total** | **232** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -758,6 +758,21 @@ recent (5):
 1700000200 issue_processed number=#101 classification_reused=false
 1700000100 cycle_started cycle=1 source=fixture:log.json
 1700000000 run_started source=fixture:log.json
+```
+
+`history --state-dir $tmp\state --exclude-search total_records --limit 3` (exit `0`; summary-matching events omitted while full-log counts stay intact):
+
+```text
+log: C:\Users\DELL\AppData\Local\Temp\ns-evidence-check\state\log.jsonl
+total_events: 14
+count checkpoint_saved: 6
+count issue_processed: 6
+count run_completed: 1
+count run_started: 1
+recent (3):
+1798024821 run_completed processed=6 reused=0 duplicates_recomputed=0 total_issues=6
+1798024821 issue_processed number=#106 classification_reused=false
+1798024821 issue_processed number=#105 classification_reused=false
 ```
 
 `history --since 2023-11-14T22:40:00Z --event run_completed --limit 1 --fail-on-event rate_limited` (exit `3`; gate still inspects full log):

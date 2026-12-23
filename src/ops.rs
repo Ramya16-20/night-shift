@@ -1507,6 +1507,10 @@ pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
 
     let limit = args.limit.unwrap_or(20);
     let search_query = args.search.as_ref().map(|query| query.to_lowercase());
+    let exclude_search_query = args
+        .exclude_search
+        .as_ref()
+        .map(|query| query.to_lowercase());
     let events = parsed
         .iter()
         .rev()
@@ -1534,6 +1538,11 @@ pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
             search_query
                 .as_ref()
                 .is_none_or(|query| history_event_summary(event).to_lowercase().contains(query))
+        })
+        .filter(|event| {
+            exclude_search_query
+                .as_ref()
+                .is_none_or(|query| !history_event_summary(event).to_lowercase().contains(query))
         })
         .filter(|event| {
             args.issue
