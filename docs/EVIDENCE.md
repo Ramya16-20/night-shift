@@ -1,6 +1,115 @@
 # Verification and Demo Evidence
 
+## Unreleased post-`0.2.0` verification (2026-12-23)
+
+Captured on **2026-12-23** on Windows (PowerShell 5.1 + Git Bash) for the
+post-`0.2.0` `main` tree containing PRs #21-#25 (`init`, `report`, `list`,
+operations runbook, verification scripts), using the same local toolchain
+(`rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
+
+All generated runtime state/output directories were written outside the
+repository under `C:\Users\DELL\AppData\Local\Temp\opencode\ns-post` and deleted
+immediately after capture (`CLEANUP_DONE=True`). No generated runtime state is
+committed.
+
+### Automated checks (unreleased `main`)
+
+| Command | Exit code | Summary |
+| --- | --- | --- |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
+| `bash scripts/check.sh` (Git Bash) | `0` | Same four gates passed; all 176 tests passed |
+| `bash -n scripts/check.sh` | `0` | Shell syntax clean |
+| `bash scripts/check.sh --skip-tests` | `0` | fmt, clippy, and doc gates passed independently of the test run |
+
+### `cargo test` breakdown (unreleased `main`)
+
+| Test target | Passed | Failed | Ignored |
+| --- | ---: | ---: | ---: |
+| Unit tests (`src/lib.rs`) | 75 | 0 | 0 |
+| Binary unit tests (`src/main.rs`) | 0 | 0 | 0 |
+| `tests/checkpoints.rs` | 4 | 0 | 0 |
+| `tests/cli.rs` | 16 | 0 | 0 |
+| `tests/config.rs` | 6 | 0 | 0 |
+| `tests/edge_cases.rs` | 8 | 0 | 0 |
+| `tests/fixtures.rs` | 4 | 0 | 0 |
+| `tests/intake.rs` | 11 | 0 | 0 |
+| `tests/llm.rs` | 3 | 0 | 0 |
+| `tests/ops.rs` | 15 | 0 | 0 |
+| `tests/perf.rs` | 6 | 0 | 0 |
+| `tests/properties.rs` | 11 | 0 | 0 |
+| `tests/snapshots.rs` | 5 | 0 | 0 |
+| `tests/triage.rs` | 4 | 0 | 0 |
+| `tests/verify_report.rs` | 4 | 0 | 0 |
+| `tests/watch.rs` | 4 | 0 | 0 |
+| Doc-tests (`night_shift`) | 0 | 0 | 0 |
+| **Total** | **176** | **0** | **0** |
+
+### Post-release operator command smoke (`init`, `report`, `list`, `explain`, `doctor`)
+
+Run with `$bin = ".\target\debug\night-shift.exe"` and
+`$tmp = "C:\Users\DELL\AppData\Local\Temp\opencode\ns-post"`:
+
+```text
+wrote configuration template to 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-post\night-shift.toml'
+INIT_EXIT=0
+note: dry-run performs no GitHub writes
+fetched 6 issue(s) from fixture fixtures/issues.json
+processed=6 reused=0 duplicates_recomputed=0
+suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
+TRIAGE_EXIT=0
+regenerated report from 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-post\state\state.json' (source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json)
+issues=6 suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
+report markdown: C:\Users\DELL\AppData\Local\Temp\opencode\ns-post\regen\report.md
+report json: C:\Users\DELL\AppData\Local\Temp\opencode\ns-post\regen\report.json
+report csv: C:\Users\DELL\AppData\Local\Temp\opencode\ns-post\regen\report.csv
+report html: C:\Users\DELL\AppData\Local\Temp\opencode\ns-post\regen\report.html
+REPORT_EXIT=0
+```
+
+`list --decision skipped` (exit `0`):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
+#106   skipped      performance   0.78  dup=0  Triage run takes several minutes on large repositories
+```
+
+`list --json` (exit `0`) began with:
+
+```json
+{
+  "source": "fixture C:\\Users\\DELL\\OneDrive\\Desktop\\Night Shift\\fixtures\\issues.json",
+  "total_issues": 6,
+  "shown": 6,
+  "suggested": 4,
+  "needs_review": 1,
+  "skipped": 1,
+  "issues": [
+    {
+      "number": 101,
+      "decision": "suggested",
+      "category": "bug",
+```
+
+`explain 105` (exit `0`) and `doctor --config <generated> --fixture fixtures/issues.json --state-dir <state>` (exit `0`) matched the previously captured `0.2.0` expectations (`source=<generated config>`, `state.json` valid with `issues=6`, `log.jsonl` valid with 14 events, `GITHUB_TOKEN` warn in fixture mode). Cleanup confirmed `CLEANUP_DONE=True`.
+
+**Source-label note:** the original triage above was invoked with the relative
+path `--fixture fixtures/issues.json`, while `report` reconstructs the `Source`
+label from the canonical fingerprint stored in `state.json`. The regenerated
+`report.md` therefore differs from the original only on its `Source` line
+(`fixture <absolute path>` instead of `fixture fixtures/issues.json`), and
+`report.json` differs only in the `source` field. The integration test
+`report_regenerates_byte_identical_outputs_without_touching_state` passes an
+absolute fixture path and verifies byte-identical `report.md`/`report.json`
+outputs plus untouched `state.json`/`log.jsonl`.
+
+---
+
 ## 0.2.0 verification (2026-12-23)
+
+> **Historical capture (`v0.2.0` release):** This section records the `v0.2.0`
+> release verification (`168` tests) prior to PRs #21-#25. The current
+> unreleased tree is documented in the section above.
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for `night-shift 0.2.0`
 using `rustc 1.100.1 (20ddd0171 2026-11-25)` and `cargo 1.100.1 (3acc79c0c 2026-11-05)`.
@@ -203,8 +312,8 @@ SHA256SUMS-x86_64-unknown-linux-gnu.txt
 ## Historical: 0.1.0 baseline capture (2026-12-22)
 
 > **Historical capture (2026-12-22):** This log captures the Issue 07 baseline
-> (`82` tests) prior to PRs #11-#16. See the `0.2.0 verification` section above
-> for current results.
+> (`82` tests) prior to PRs #11-#16. See the verification sections above for
+> current results.
 
 Captured on **2026-12-22** on Windows (PowerShell 5.1) for `night-shift 0.1.0`
 using `rustc 1.100.1 (20ddd0171 2026-11-25)` and `cargo 1.100.1 (3acc79c0c 2026-11-05)`.
