@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#56)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#57)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#56 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#57 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -46,11 +46,13 @@ fixture was a temporary copy outside the repository.
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
-GitHub Actions CI on `main` run [`51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784)
-(commit `bda0f3f`, 203-test tree) completed with `success`; all jobs passed:
+GitHub Actions CI on `main` run [`51311837792`](https://github.com/Ramya16-20/night-shift/actions/runs/51311837792)
+(commit `f3a31e4`, 211-test tree) completed with `success`; all jobs passed:
 `fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`,
 `test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`,
-`Coverage (llvm-cov)`, and `cargo-deny`. Earlier run
+`Coverage (llvm-cov)`, and `cargo-deny`. Earlier runs
+[`51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784)
+(commit `bda0f3f`, 203-test tree) and
 [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885)
 (commit `59ebacd`, 197-test tree) also completed with `success` across all jobs.
 
@@ -291,6 +293,49 @@ count run_started: 1
 recent (2):
 1700002000 run_completed processed=3 reused=0 duplicates_recomputed=0 total_issues=3
 1700001000 rate_limited cycle=1 status=403 requested_wait_ms=none wait_ms=100 capped=true message=slow down
+```
+
+`history --state-dir $tmp\state --until 2023-11-14T22:30:00Z` (exit `0`; inclusive upper cutoff, counts full-log):
+
+```text
+log: C:\Users\DELL\AppData\Local\Temp\ns-history-since\state\log.jsonl
+total_events: 3
+count rate_limited: 1
+count run_completed: 1
+count run_started: 1
+recent (2):
+1700001000 rate_limited cycle=1 status=403 requested_wait_ms=none wait_ms=100 capped=true message=slow down
+1700000000 run_started source=fixture:log.json
+```
+
+`history --since 2023-11-14T22:05:00Z --until 2023-11-14T22:35:00Z --event rate_limited --json` (exit `0`; inclusive window):
+
+```json
+{
+  "log_path": "C:\\Users\\DELL\\AppData\\Local\\Temp\\ns-history-since\\state\\log.jsonl",
+  "total_events": 3,
+  "counts": [
+    {
+      "event": "rate_limited",
+      "count": 1
+    },
+    {
+      "event": "run_completed",
+      "count": 1
+    },
+    {
+      "event": "run_started",
+      "count": 1
+    }
+  ],
+  "events": [
+    {
+      "event": "rate_limited",
+      "timestamp": 1700001000,
+      "summary": "cycle=1 status=403 requested_wait_ms=none wait_ms=100 capped=true message=slow down"
+    }
+  ]
+}
 ```
 
 `history --since 2023-11-14T22:40:00Z --event run_completed --limit 1 --fail-on-event rate_limited` (exit `3`; gate still inspects full log):

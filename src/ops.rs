@@ -1462,6 +1462,9 @@ pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
         .filter(|event| {
             args.since
                 .is_none_or(|since| history_event_timestamp(event) >= since)
+                && args
+                    .until
+                    .is_none_or(|until| history_event_timestamp(event) <= until)
         })
         .filter(|event| {
             args.event.is_empty()

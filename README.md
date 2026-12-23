@@ -8,7 +8,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`212` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51299979784`](https://github.com/Ramya16-20/night-shift/actions/runs/51299979784) (commit `bda0f3f`, 203-test tree; earlier 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
+> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`212` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51311837792`](https://github.com/Ramya16-20/night-shift/actions/runs/51311837792) (commit `f3a31e4`, 211-test tree; earlier 203-test run `51299979784` and 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 
@@ -237,7 +237,7 @@ Offline integrity check of `<state-dir>/state.json`: validates schema version, c
 
 ### `night-shift history [OPTIONS]`
 
-Offline summary of `<state-dir>/log.jsonl`: parses every event line, reports total event counts by event type in lexicographic order, and prints the most-recent events newest-first (default `20`). `--event` and `--since <RFC3339>` filter only the recent event list (comma-separated or repeated events; events at or after the inclusive cutoff) while `total_events` and `counts` still describe the full log. `--fail-on-event` (comma-separated or repeated) is a CI gate: it checks the full log for any matching event type and exits `3` after printing normal output when one is present, independent of `--event`/`--since`/`--limit`. Text summaries sanitize control characters from free-form fields (`source`, `reason`, `message`). Never modifies state or logs; missing logs or malformed lines fail with exit `1` and include the 1-based line number.
+Offline summary of `<state-dir>/log.jsonl`: parses every event line, reports total event counts by event type in lexicographic order, and prints the most-recent events newest-first (default `20`). `--event`, `--since <RFC3339>`, and `--until <RFC3339>` filter only the recent event list (comma-separated or repeated events; timestamp bounds are inclusive) while `total_events` and `counts` still describe the full log. `--fail-on-event` (comma-separated or repeated) is a CI gate: it checks the full log for any matching event type and exits `3` after printing normal output when one is present, independent of `--event`/`--since`/`--until`/`--limit`. Text summaries sanitize control characters from free-form fields (`source`, `reason`, `message`). Never modifies state or logs; missing logs or malformed lines fail with exit `1` and include the 1-based line number.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -245,6 +245,7 @@ Offline summary of `<state-dir>/log.jsonl`: parses every event line, reports tot
 | `--limit <N>` | `20` | Maximum number of most-recent matching events to print (`>= 1`). |
 | `--event <EVENT>` | all | Only include these event types in the recent list (`run_started`, `run_resumed`, `issue_processed`, `checkpoint_saved`, `run_interrupted`, `run_completed`, `cycle_started`, `cycle_completed`, `rate_limited`); comma-separated or repeated. |
 | `--since <RFC3339>` | none | Only include events at or after this RFC3339 timestamp in the recent list; `total_events`/`counts` remain full-log. |
+| `--until <RFC3339>` | none | Only include events at or before this RFC3339 timestamp in the recent list; combinable with `--since` for an inclusive time window. |
 | `--fail-on-event <EVENT>` | none | CI gate: exit `3` after printing output when any matching event type occurs anywhere in the log; comma-separated or repeated. |
 | `--json` | off | Emit total, counts, log path, and recent events as pretty-printed JSON. |
 

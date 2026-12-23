@@ -280,6 +280,10 @@ pub struct HistoryArgs {
     #[arg(long, value_name = "RFC3339", value_parser = parse_history_since)]
     pub since: Option<u64>,
 
+    /// Only include events at or before this RFC3339 timestamp in the recent list.
+    #[arg(long, value_name = "RFC3339", value_parser = parse_history_since)]
+    pub until: Option<u64>,
+
     /// Only include these event types in the recent list (comma-separated or repeated).
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub event: Vec<HistoryEventFilter>,
@@ -810,6 +814,8 @@ mod tests {
             "7",
             "--since",
             "2023-11-14T22:13:20Z",
+            "--until",
+            "2023-11-14T22:30:00Z",
             "--event",
             "run_started,run_completed",
             "--event",
@@ -827,6 +833,7 @@ mod tests {
         assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
         assert_eq!(args.limit, Some(7));
         assert_eq!(args.since, Some(1_700_000_000));
+        assert_eq!(args.until, Some(1_700_001_000));
         assert_eq!(
             args.event,
             vec![
@@ -851,6 +858,7 @@ mod tests {
         };
         assert_eq!(default_args.limit, None);
         assert_eq!(default_args.since, None);
+        assert_eq!(default_args.until, None);
         assert!(default_args.event.is_empty());
         assert!(default_args.fail_on_event.is_empty());
 
@@ -862,10 +870,12 @@ mod tests {
         }
         assert!(Cli::try_parse_from(["night-shift", "history", "--limit", "0"]).is_err());
         for bad in ["1969-12-31T23:59:59Z", "yesterday"] {
-            assert!(
-                Cli::try_parse_from(["night-shift", "history", "--since", bad]).is_err(),
-                "expected invalid --since value '{bad}' to fail"
-            );
+            for flag in ["--since", "--until"] {
+                assert!(
+                    Cli::try_parse_from(["night-shift", "history", flag, bad]).is_err(),
+                    "expected invalid {flag} value '{bad}' to fail"
+                );
+            }
         }
     }
 

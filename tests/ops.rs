@@ -2416,7 +2416,7 @@ fn history_filters_recent_events_by_type_with_limits_and_full_counts() {
 }
 
 #[test]
-fn history_filters_recent_events_by_since_timestamp() {
+fn history_filters_recent_events_by_time_window() {
     let temp = TempDir::new("history-since");
     let state_dir = temp.path.join("state");
     fs::create_dir_all(&state_dir).unwrap();
@@ -2500,6 +2500,62 @@ fn history_filters_recent_events_by_since_timestamp() {
     assert_eq!(inclusive_events[0]["event"], Value::from("rate_limited"));
     assert_eq!(inclusive_events[0]["timestamp"], Value::from(1700001000u64));
 
+    // --until is inclusive and filters newest-first recent rows while preserving counts.
+    let until = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--until",
+        "2023-11-14T22:30:00Z",
+        "--json",
+    ]);
+    assert_eq!(until.status.code(), Some(0));
+    let until_json: Value = serde_json::from_slice(&until.stdout).unwrap();
+    assert_eq!(until_json["total_events"], Value::from(3));
+    assert_eq!(until_json["counts"].as_array().unwrap().len(), 3);
+    let until_events: Vec<&str> = until_json["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(until_events, vec!["rate_limited", "run_started"]);
+
+    // --since and --until form an inclusive window; an inverted window yields no rows.
+    let window = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--since",
+        "2023-11-14T22:05:00Z",
+        "--until",
+        "2023-11-14T22:35:00Z",
+        "--event",
+        "rate_limited",
+        "--json",
+    ]);
+    assert_eq!(window.status.code(), Some(0));
+    let window_json: Value = serde_json::from_slice(&window.stdout).unwrap();
+    assert_eq!(window_json["total_events"], Value::from(3));
+    let window_events = window_json["events"].as_array().unwrap();
+    assert_eq!(window_events.len(), 1);
+    assert_eq!(window_events[0]["event"], Value::from("rate_limited"));
+
+    let inverted = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--since",
+        "2023-11-14T22:40:00Z",
+        "--until",
+        "2023-11-14T22:20:00Z",
+        "--json",
+    ]);
+    assert_eq!(inverted.status.code(), Some(0));
+    let inverted_json: Value = serde_json::from_slice(&inverted.stdout).unwrap();
+    assert_eq!(inverted_json["total_events"], Value::from(3));
+    assert_eq!(inverted_json["events"], serde_json::json!([]));
+
     // A cutoff after the newest event yields an empty recent list but full-log counts.
     let future = run_cli(&[
         "history",
@@ -2533,6 +2589,27 @@ fn history_filters_recent_events_by_since_timestamp() {
         "{gated_text}"
     );
 
+    // --fail-on-event still inspects the full log independent of --since/--until.
+    let gated_until = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--until",
+        "2023-11-14T22:20:00Z",
+        "--fail-on-event",
+        "run_completed",
+    ]);
+    assert_eq!(gated_until.status.code(), Some(3));
+    let gated_until_text = String::from_utf8(gated_until.stdout).unwrap();
+    assert!(
+        gated_until_text.contains("recent (1):"),
+        "{gated_until_text}"
+    );
+    assert!(
+        gated_until_text.contains("run_started"),
+        "{gated_until_text}"
+    );
+
     let invalid = run_cli(&[
         "history",
         "--state-dir",
@@ -2542,6 +2619,16 @@ fn history_filters_recent_events_by_since_timestamp() {
     ]);
     assert_eq!(invalid.status.code(), Some(2));
     assert!(invalid.stdout.is_empty());
+
+    let invalid_until = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--until",
+        "1969-12-31T23:59:59Z",
+    ]);
+    assert_eq!(invalid_until.status.code(), Some(2));
+    assert!(invalid_until.stdout.is_empty());
 
     // Filtering never mutates the log.
     assert_eq!(
