@@ -6,18 +6,18 @@
 //! backed by [`StateStore`]. An external orchestrator or adapter can either
 //! drive the individual stage functions directly or call [`run_pipeline`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::classify::Classifier;
-use crate::config::Config;
+use crate::config::{resolve_jobs, Config};
 use crate::duplicates::{
-    suggest_duplicates_for_issue, suggest_duplicates_for_issue_with_threshold, DUPLICATE_THRESHOLD,
-    MAX_DUPLICATE_SUGGESTIONS,
+    suggest_duplicates_for_issue, suggest_duplicates_for_issue_with_threshold, DuplicateIndex,
+    DUPLICATE_THRESHOLD, MAX_DUPLICATE_SUGGESTIONS,
 };
 use crate::error::{IntakeError, ReportError, TriageError};
 use crate::intake::{FetchRequest, FetchResult, IssueSource};
@@ -45,6 +45,8 @@ pub struct PipelinePolicy {
     pub verification: VerificationPolicy,
     /// Output formats generated during the report stage.
     pub report_formats: Vec<ReportFormat>,
+    /// Worker thread count for classification (`1` = sequential, `0` = auto up to 64).
+    pub jobs: usize,
 }
 
 impl Default for PipelinePolicy {
@@ -55,6 +57,7 @@ impl Default for PipelinePolicy {
             max_duplicate_suggestions: MAX_DUPLICATE_SUGGESTIONS,
             verification: VerificationPolicy::default(),
             report_formats: DEFAULT_REPORT_FORMATS.to_vec(),
+            jobs: 1,
         }
     }
 }
@@ -72,6 +75,7 @@ impl PipelinePolicy {
             max_duplicate_suggestions: config.duplicates.max_suggestions,
             verification: VerificationPolicy::from_config(config),
             report_formats,
+            jobs: resolve_jobs(config.performance.jobs),
         }
     }
 }
@@ -315,6 +319,16 @@ pub fn stage_duplicates_with_threshold(
     suggest_duplicates_for_issue_with_threshold(issue, earlier_issues, threshold, max_per_issue)
 }
 
+/// Stage 3 (indexed): Compute duplicate suggestions using an incremental [`DuplicateIndex`].
+pub fn stage_duplicates_indexed(
+    issue: &Issue,
+    index: &DuplicateIndex,
+    threshold: f64,
+    max_per_issue: usize,
+) -> Vec<DuplicateSuggestion> {
+    index.suggest(issue, threshold, max_per_issue)
+}
+
 /// Stage 4: Verify classification and duplicate suggestions for a single issue.
 pub fn stage_verify(
     issue: &Issue,
@@ -402,6 +416,55 @@ pub fn run_pipeline_with_policy<C: Classifier + ?Sized>(
     policy: &PipelinePolicy,
 ) -> Result<PipelineOutcome, TriageError> {
     let store = StateStore::new(config.state_dir);
+    let prepared = prepare_pipeline_run(&store, config, fetch_result, policy)?;
+    finish_pipeline_run(&store, config, prepared, classifier, policy, None)
+}
+
+/// Execute the checkpointed pipeline with optional parallel classification.
+///
+/// When `resolve_jobs(policy.jobs) > 1` and `config.fail_after` is `None`,
+/// issues requiring a fresh classification (new issues or changed `content_hash`)
+/// are classified concurrently using a bounded `std::thread::scope` worker pool.
+/// Checkpoint writes, duplicate indexing, verification, and report generation
+/// still execute sequentially in ascending issue-number order, producing output
+/// byte-identical to [`run_pipeline_with_policy`].
+pub fn run_pipeline_with_policy_parallel<C: Classifier + Sync + ?Sized>(
+    config: &PipelineConfig<'_>,
+    fetch_result: &FetchResult,
+    classifier: &C,
+    policy: &PipelinePolicy,
+) -> Result<PipelineOutcome, TriageError> {
+    let store = StateStore::new(config.state_dir);
+    let prepared = prepare_pipeline_run(&store, config, fetch_result, policy)?;
+    let effective_jobs = resolve_jobs(policy.jobs);
+    let preclassified = if effective_jobs > 1 && config.fail_after.is_none() {
+        Some(preclassify_parallel(
+            &prepared.ordered,
+            &prepared.content_hashes,
+            &prepared.snapshot,
+            classifier,
+            effective_jobs,
+        ))
+    } else {
+        None
+    };
+    finish_pipeline_run(&store, config, prepared, classifier, policy, preclassified)
+}
+
+struct PreparedRun<'a> {
+    snapshot: StateSnapshot,
+    resumed: bool,
+    metadata_changed: bool,
+    ordered: Vec<&'a Issue>,
+    content_hashes: Vec<String>,
+}
+
+fn prepare_pipeline_run<'a>(
+    store: &StateStore,
+    config: &PipelineConfig<'_>,
+    fetch_result: &'a FetchResult,
+    policy: &PipelinePolicy,
+) -> Result<PreparedRun<'a>, TriageError> {
     let (mut snapshot, resumed) = match store
         .load_if_exists_with_pipeline_version(config.source_fingerprint, &policy.pipeline_version)?
     {
@@ -436,14 +499,119 @@ pub fn run_pipeline_with_policy<C: Classifier + ?Sized>(
     let mut ordered: Vec<&Issue> = fetch_result.issues.iter().collect();
     ordered.sort_by_key(|issue| issue.number);
 
-    let issues_by_number: BTreeMap<u64, &Issue> =
-        ordered.iter().map(|issue| (issue.number, *issue)).collect();
     let content_hashes: Vec<String> = ordered
         .iter()
         .map(|issue| compute_content_hash(issue))
         .collect();
 
-    let mut earlier_issues: Vec<&Issue> = Vec::with_capacity(ordered.len());
+    Ok(PreparedRun {
+        snapshot,
+        resumed,
+        metadata_changed,
+        ordered,
+        content_hashes,
+    })
+}
+
+fn preclassify_parallel<C: Classifier + Sync + ?Sized>(
+    ordered: &[&Issue],
+    content_hashes: &[String],
+    snapshot: &StateSnapshot,
+    classifier: &C,
+    jobs: usize,
+) -> Vec<Option<Classification>> {
+    let mut collected: Vec<Option<Classification>> = vec![None; ordered.len()];
+    let mut seen_hashes: HashMap<u64, &str> = HashMap::with_capacity(ordered.len());
+    let mut needed: Vec<usize> = Vec::new();
+
+    for (idx, &issue) in ordered.iter().enumerate() {
+        let hash = content_hashes[idx].as_str();
+        let matches_existing = seen_hashes.get(&issue.number).map_or_else(
+            || {
+                snapshot
+                    .issues
+                    .get(&issue.number)
+                    .is_some_and(|rec| rec.content_hash == hash)
+            },
+            |&prev_hash| prev_hash == hash,
+        );
+        if !matches_existing {
+            needed.push(idx);
+        }
+        seen_hashes.insert(issue.number, hash);
+    }
+
+    if needed.is_empty() {
+        return collected;
+    }
+    if needed.len() == 1 || jobs <= 1 {
+        for &idx in &needed {
+            collected[idx] = Some(stage_classify(ordered[idx], classifier));
+        }
+        return collected;
+    }
+
+    let worker_count = jobs.min(needed.len());
+    let next_task = AtomicUsize::new(0);
+    let mut worker_results: Vec<Vec<(usize, Classification)>> = Vec::with_capacity(worker_count);
+
+    thread::scope(|scope| {
+        let handles: Vec<_> = (0..worker_count)
+            .map(|_| {
+                let next_task = &next_task;
+                let needed = &needed;
+                scope.spawn(move || {
+                    let mut local = Vec::new();
+                    loop {
+                        let pos = next_task.fetch_add(1, Ordering::Relaxed);
+                        if pos >= needed.len() {
+                            break;
+                        }
+                        let idx = needed[pos];
+                        local.push((idx, stage_classify(ordered[idx], classifier)));
+                    }
+                    local
+                })
+            })
+            .collect();
+
+        for handle in handles {
+            match handle.join() {
+                Ok(local) => worker_results.push(local),
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        }
+    });
+
+    for local in worker_results {
+        for (idx, classification) in local {
+            collected[idx] = Some(classification);
+        }
+    }
+
+    collected
+}
+
+fn finish_pipeline_run<C: Classifier + ?Sized>(
+    store: &StateStore,
+    config: &PipelineConfig<'_>,
+    prepared: PreparedRun<'_>,
+    classifier: &C,
+    policy: &PipelinePolicy,
+    mut preclassified: Option<Vec<Option<Classification>>>,
+) -> Result<PipelineOutcome, TriageError> {
+    let PreparedRun {
+        mut snapshot,
+        resumed,
+        metadata_changed,
+        ordered,
+        content_hashes,
+    } = prepared;
+
+    let issues_by_number: BTreeMap<u64, &Issue> =
+        ordered.iter().map(|issue| (issue.number, *issue)).collect();
+
+    let mut duplicate_index = DuplicateIndex::new();
     let mut earlier_hashes: Vec<(u64, String)> = Vec::with_capacity(ordered.len());
     let mut verified_results: Vec<VerifiedIssue> = Vec::with_capacity(ordered.len());
 
@@ -470,9 +638,9 @@ pub fn run_pipeline_with_policy<C: Classifier + ?Sized>(
                 // Content unchanged, earlier issue changed/added: reuse classification,
                 // recompute duplicates and verification.
                 duplicates_recomputed += 1;
-                let duplicate_suggestions = stage_duplicates_with_threshold(
+                let duplicate_suggestions = stage_duplicates_indexed(
                     issue,
-                    &earlier_issues,
+                    &duplicate_index,
                     policy.duplicate_threshold,
                     policy.max_duplicate_suggestions,
                 );
@@ -531,10 +699,13 @@ pub fn run_pipeline_with_policy<C: Classifier + ?Sized>(
                     }
                 }
 
-                let classification = stage_classify(issue, classifier);
-                let duplicate_suggestions = stage_duplicates_with_threshold(
+                let classification = preclassified
+                    .as_mut()
+                    .and_then(|slots| slots[idx].take())
+                    .unwrap_or_else(|| stage_classify(issue, classifier));
+                let duplicate_suggestions = stage_duplicates_indexed(
                     issue,
-                    &earlier_issues,
+                    &duplicate_index,
                     policy.duplicate_threshold,
                     policy.max_duplicate_suggestions,
                 );
@@ -571,7 +742,7 @@ pub fn run_pipeline_with_policy<C: Classifier + ?Sized>(
         };
 
         verified_results.push(verified_issue);
-        earlier_issues.push(issue);
+        duplicate_index.add(issue);
         earlier_hashes.push((issue.number, content_hash.clone()));
     }
 
@@ -644,6 +815,28 @@ pub fn run_watch_with_policy<C: Classifier + ?Sized>(
     )
 }
 
+/// Run the checkpointed triage pipeline repeatedly using [`SystemClock`], `policy`,
+/// and optional parallel classification when `policy.jobs > 1`.
+pub fn run_watch_with_policy_parallel<C: Classifier + Sync + ?Sized>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    base_request: &FetchRequest,
+    watch: &WatchConfig,
+    classifier: &C,
+    policy: &PipelinePolicy,
+) -> Result<WatchOutcome, TriageError> {
+    let mut clock = SystemClock::new();
+    run_watch_with_policy_and_clock_parallel(
+        config,
+        source,
+        base_request,
+        watch,
+        classifier,
+        policy,
+        &mut clock,
+    )
+}
+
 /// Run the checkpointed triage pipeline repeatedly using a caller-supplied [`WatchClock`]
 /// and default policy.
 pub fn run_watch_with_clock<C: Classifier + ?Sized, K: WatchClock + ?Sized>(
@@ -685,6 +878,64 @@ pub fn run_watch_with_policy_and_clock<C: Classifier + ?Sized, K: WatchClock + ?
     policy: &PipelinePolicy,
     clock: &mut K,
 ) -> Result<WatchOutcome, TriageError> {
+    run_watch_inner(
+        config,
+        source,
+        base_request,
+        watch,
+        classifier,
+        policy,
+        clock,
+        run_pipeline_with_policy,
+    )
+}
+
+/// Parallel-classification variant of [`run_watch_with_policy_and_clock`].
+pub fn run_watch_with_policy_and_clock_parallel<
+    C: Classifier + Sync + ?Sized,
+    K: WatchClock + ?Sized,
+>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    base_request: &FetchRequest,
+    watch: &WatchConfig,
+    classifier: &C,
+    policy: &PipelinePolicy,
+    clock: &mut K,
+) -> Result<WatchOutcome, TriageError> {
+    run_watch_inner(
+        config,
+        source,
+        base_request,
+        watch,
+        classifier,
+        policy,
+        clock,
+        run_pipeline_with_policy_parallel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_watch_inner<C, K, F>(
+    config: &PipelineConfig<'_>,
+    source: &dyn IssueSource,
+    base_request: &FetchRequest,
+    watch: &WatchConfig,
+    classifier: &C,
+    policy: &PipelinePolicy,
+    clock: &mut K,
+    run_once: F,
+) -> Result<WatchOutcome, TriageError>
+where
+    C: Classifier + ?Sized,
+    K: WatchClock + ?Sized,
+    F: Fn(
+        &PipelineConfig<'_>,
+        &FetchResult,
+        &C,
+        &PipelinePolicy,
+    ) -> Result<PipelineOutcome, TriageError>,
+{
     let store = StateStore::new(config.state_dir);
     let started = clock.now();
     let mut known_issues: BTreeMap<u64, Issue> = BTreeMap::new();
@@ -843,7 +1094,7 @@ pub fn run_watch_with_policy_and_clock<C: Classifier + ?Sized, K: WatchClock + ?
             not_modified: fetch_result.not_modified,
         };
 
-        match run_pipeline_with_policy(config, &merged_fetch, classifier, policy)? {
+        match run_once(config, &merged_fetch, classifier, policy)? {
             PipelineOutcome::Completed {
                 stats,
                 report,
