@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#53)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#54)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#53 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#54 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **208 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **209 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 36 | 0 | 0 |
+| `tests/ops.rs` | 37 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **208** | **0** | **0** |
+| **Total** | **209** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -164,6 +164,35 @@ issues: 6 (shown 3; suggested=4 needs_review=1 skipped=1)
     }
   ]
 }
+```
+
+`list --label BUG` (exit `0`, case-insensitive exact-label filter, full-snapshot counts),
+`list --label report --json` (exit `0`, exact match yields no rows: `reports`/`reporting`
+do not match), and `list --label bug --search crash --sort confidence --limit 1` (exit `0`):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)
+#101   suggested    bug           0.83  dup=0  Crash when saving a filtered report
+#102   suggested    bug           0.83  dup=1  App crashes saving report with Overdue filter
+```
+
+```json
+{
+  "source": "fixture C:\\Users\\DELL\\OneDrive\\Desktop\\Night Shift\\fixtures\\issues.json",
+  "total_issues": 6,
+  "shown": 0,
+  "suggested": 4,
+  "needs_review": 1,
+  "skipped": 1,
+  "issues": []
+}
+```
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
+#101   suggested    bug           0.83  dup=0  Crash when saving a filtered report
 ```
 
 `config` (exit `0`; default configuration shown as TOML, never touching state/logs):

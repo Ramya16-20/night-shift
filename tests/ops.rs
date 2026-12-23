@@ -1413,6 +1413,116 @@ fn list_filters_by_case_insensitive_title_search() {
 }
 
 #[test]
+fn list_filters_by_case_insensitive_exact_label() {
+    let temp = TempDir::new("list-label");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let bug = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--label",
+        "BUG",
+        "--json",
+    ]);
+    assert_eq!(bug.status.code(), Some(0));
+    let bug_json: Value = serde_json::from_slice(&bug.stdout).unwrap();
+    let bug_numbers: Vec<u64> = bug_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(bug_numbers, vec![101, 102]);
+    assert_eq!(bug_json["shown"], Value::from(2));
+    assert_eq!(bug_json["total_issues"], Value::from(6));
+    assert_eq!(bug_json["suggested"], Value::from(4));
+    assert_eq!(bug_json["needs_review"], Value::from(1));
+    assert_eq!(bug_json["skipped"], Value::from(1));
+
+    // Matching is exact, not a substring: "report" does not match "reports"/"reporting".
+    let substring = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--label",
+        "report",
+        "--json",
+    ]);
+    assert_eq!(substring.status.code(), Some(0));
+    let substring_json: Value = serde_json::from_slice(&substring.stdout).unwrap();
+    assert_eq!(substring_json["shown"], Value::from(0));
+    assert_eq!(substring_json["issues"], serde_json::json!([]));
+    assert_eq!(substring_json["suggested"], Value::from(4));
+
+    // Labels combine with other filters, sorting, and limits while preserving full counts.
+    let combined = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--label",
+        "bug",
+        "--decision",
+        "suggested",
+        "--search",
+        "crash",
+        "--sort",
+        "confidence",
+        "--limit",
+        "1",
+    ]);
+    assert_eq!(combined.status.code(), Some(0));
+    let combined_text = String::from_utf8(combined.stdout).unwrap();
+    assert!(combined_text.contains("shown 1;"), "{combined_text}");
+    assert!(
+        combined_text.contains("#101   suggested    bug"),
+        "{combined_text}"
+    );
+    assert!(!combined_text.contains("#102"), "{combined_text}");
+
+    // Skipped issues carry labels too; label filter does not exclude skipped decisions.
+    let performance = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--label",
+        "performance",
+        "--csv",
+    ]);
+    assert_eq!(performance.status.code(), Some(0));
+    let performance_csv = String::from_utf8(performance.stdout).unwrap();
+    let lines: Vec<&str> = performance_csv.lines().collect();
+    assert_eq!(lines.len(), 2, "{performance_csv}");
+    assert!(lines[1].starts_with("106,skipped,"), "{performance_csv}");
+
+    // Legacy payload-less records never match a label filter even if they carried labels.
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.get_mut(&101).unwrap().issue = None;
+    store.save_snapshot(&snapshot).unwrap();
+    let legacy = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--label",
+        "bug",
+        "--json",
+    ]);
+    assert_eq!(legacy.status.code(), Some(0));
+    let legacy_json: Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    let legacy_numbers: Vec<u64> = legacy_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(legacy_numbers, vec![102]);
+    assert_eq!(legacy_json["suggested"], Value::from(4));
+}
+
+#[test]
 fn list_supports_confidence_and_duplicate_filters() {
     let temp = TempDir::new("list-quality-filters");
     let state_dir = temp.path.join("state");
