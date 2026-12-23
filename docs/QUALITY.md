@@ -4,9 +4,9 @@ This document records the quality checks actually executed locally for
 `night-shift` on `main` after the post-`0.2.0` operator additions (as of
 **2026-12-23**), the checks that are **not** available or executed in this
 environment, and known project limitations. The `v0.2.0` release itself was
-validated with `168` tests; the current tree adds the `init`, `report`, and
-`list` commands plus integration tests and a `display_source_label` unit test
-for **176** tests total. See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs
+validated with `168` tests; the current tree adds the `init`, `report`, `list`,
+`stats`, `diff`, `config`, `verify-state`, and `history` commands plus
+integration and unit tests for **197** tests total. See [`EVIDENCE.md`](EVIDENCE.md) for captured outputs
 and per-target test counts, and [`CI_CD.md`](CI_CD.md) for the GitHub Actions
 workflows and dependency policy.
 
@@ -40,7 +40,7 @@ outputs). The same gates also pass via `scripts/check.ps1` (Windows) and
 | Formatting | `cargo fmt --check` | Pass (exit `0`) |
 | Lints | `cargo clippy --all-targets -- -D warnings` | Pass (exit `0`) |
 | Documentation | `$env:RUSTDOCFLAGS = "-D warnings"; cargo doc --no-deps` | Pass (exit `0`) |
-| Tests | `cargo test` | Pass (exit `0`; **176 passed, 0 failed, 0 ignored**) |
+| Tests | `cargo test` | Pass (exit `0`; **197 passed, 0 failed, 0 ignored**) |
 | Version CLI | `cargo run --quiet -- --version` | Pass (`night-shift 0.2.0`) |
 | Local gate script (Windows) | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | Pass (exit `0`; all four gates) |
 | Local gate script (Git Bash) | `bash scripts/check.sh` / `bash -n scripts/check.sh` | Pass (exit `0`; syntax check and full gates) |
@@ -51,12 +51,29 @@ outputs). The same gates also pass via `scripts/check.ps1` (Windows) and
   parent-directory creation, overwrite protection via `--force`).
 - `night-shift report` (offline deterministic report regeneration from saved
   `state.json`, `[report].formats`/`--format` precedence, schema and stored
-  issue-payload validation, canonical source-label reconstruction).
+  issue-payload validation, canonical source-label reconstruction, plus
+  `--check` drift/missing-file detection with exit code `3`).
 - `night-shift list` (stored decisions sorted by issue number, optional
-  `--decision suggested|needs_review|skipped` filter, `--json`, full-snapshot
-  counts, control-character-safe inline titles, legacy-payload fallback).
-- Integration tests in `tests/ops.rs` grew from 8 to 15; lib unit tests grew
-  from 74 to 75; `docs/OPERATIONS.md` and `scripts/check.{sh,ps1}` were added.
+  `--decision suggested|needs_review|skipped`, `--category`, `--limit`,
+  `--min-confidence`, `--with-duplicates`, `--json`, and `--csv` export;
+  full-snapshot decision counts, control-character-safe inline titles,
+  formula-injection CSV neutralization, legacy-payload fallback).
+- `night-shift stats` (offline stored-state aggregates with fixed category
+  order, evidence/duplicate/review counts, schema/pipeline versions, `--json`,
+  and `--fail-if-needs-review` gate exit code `3`).
+- `night-shift diff --from <DIR> --to <DIR>` (offline snapshot comparison with
+  added/removed/changed issue details, `--change` filtering, `--json`, and
+  `--fail-on-change` gate exit code `3`).
+- `night-shift config` (validated effective config as TOML or `--json` without
+  touching state/logs or exposing secret values).
+- `night-shift verify-state` (offline `state.json` integrity check covering
+  record/issue numbers, recomputed content hashes from stored payloads, and
+  the ordered basis-hash chain, exiting `1` on errors).
+- `night-shift history` (offline `log.jsonl` summary with event counts by type,
+  newest-first recent events, sanitized summaries, and line-specific parse
+  errors).
+- Integration tests in `tests/ops.rs` grew from 8 to 30; lib unit tests grew
+  from 74 to 81; `docs/OPERATIONS.md` and `scripts/check.{sh,ps1}` were added.
 
 ### Test suite hardening (`0.2.0`)
 
@@ -112,6 +129,7 @@ Tag-triggered release archives and SHA-256 checksums are configured in
 
 - **CI on `main`** (run [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971), `success`): all five jobs passed — `check` (fmt, clippy, rustdoc with warnings denied, tests), `test-matrix` on `ubuntu-latest`, `windows-latest`, and `macos-latest`, `msrv` on Rust `1.88.0`, `coverage` (`cargo-llvm-cov` LCOV artifact), and `deny` (`cargo-deny` reading `deny.toml`).
 - **Post-release CI on `main`** (run [`51270735517`](https://github.com/Ramya16-20/night-shift/actions/runs/51270735517), commit `1e8d1fc`, `success`): all five jobs passed for the 176-test post-`0.2.0` tree (including `test-matrix` on Linux, Windows, and macOS, `msrv` `1.88.0`, coverage, and `cargo-deny`).
+- **Operator expansion CI on `main`** (run [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885), commit `59ebacd`, `success`): all jobs passed for the 197-test tree (`fmt, clippy, doc, test`, `test-matrix` on Linux/Windows/macOS, `MSRV (1.88.0)`, `Coverage (llvm-cov)`, and `cargo-deny`).
 - **Release `v0.2.0`** (run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373), `success`): all four target builds and `Publish GitHub Release` succeeded. The [v0.2.0 release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) contains archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, each with a matching `SHA256SUMS-*.txt` file.
 
 ## Not run locally / pending external checks

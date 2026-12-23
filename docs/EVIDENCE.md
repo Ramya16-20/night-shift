@@ -1,6 +1,225 @@
 # Verification and Demo Evidence
 
-## Unreleased post-`0.2.0` verification (2026-12-23)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#40)
+
+Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
+`main` tree containing PRs #21-#40 (`init`, `report`, `list`, `stats`, `diff`,
+`config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
+using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
+`cargo 1.100.1 (3acc79c0c 2026-11-05)`).
+
+All generated runtime state/output directories were written outside the
+repository under `C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh` and deleted
+immediately after capture (`CLEANUP_DONE=True`). No generated runtime state is
+committed, and `fixtures/issues.json` was not modified; the `diff` comparison
+fixture was a temporary copy outside the repository.
+
+### Automated checks (current unreleased `main`)
+
+| Command | Exit code | Summary |
+| --- | --- | --- |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
+| `cargo test --locked` | `0` | **197 passed; 0 failed; 0 ignored** |
+
+### `cargo test` breakdown (current unreleased `main`)
+
+| Test target | Passed | Failed | Ignored |
+| --- | ---: | ---: | ---: |
+| Unit tests (`src/lib.rs`) | 81 | 0 | 0 |
+| Binary unit tests (`src/main.rs`) | 0 | 0 | 0 |
+| `tests/checkpoints.rs` | 4 | 0 | 0 |
+| `tests/cli.rs` | 16 | 0 | 0 |
+| `tests/config.rs` | 6 | 0 | 0 |
+| `tests/edge_cases.rs` | 8 | 0 | 0 |
+| `tests/fixtures.rs` | 4 | 0 | 0 |
+| `tests/intake.rs` | 11 | 0 | 0 |
+| `tests/llm.rs` | 3 | 0 | 0 |
+| `tests/ops.rs` | 30 | 0 | 0 |
+| `tests/perf.rs` | 6 | 0 | 0 |
+| `tests/properties.rs` | 11 | 0 | 0 |
+| `tests/snapshots.rs` | 5 | 0 | 0 |
+| `tests/triage.rs` | 4 | 0 | 0 |
+| `tests/verify_report.rs` | 4 | 0 | 0 |
+| `tests/watch.rs` | 4 | 0 | 0 |
+| Doc-tests (`night_shift`) | 0 | 0 | 0 |
+| **Total** | **197** | **0** | **0** |
+
+### Remote CI verification (current unreleased `main`, 2026-12-23)
+
+GitHub Actions CI on `main` run [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885)
+(commit `59ebacd`, 197-test tree) completed with `success`; all jobs passed:
+`fmt, clippy, doc, test` (`check`), `test (ubuntu-latest)`,
+`test (windows-latest)`, `test (macos-latest)`, `MSRV (1.88.0)`,
+`Coverage (llvm-cov)`, and `cargo-deny`.
+
+### Operator command smoke (`stats`, `diff`, `config`, `verify-state`, `history`, filters, gates)
+
+Run with `$bin = ".\target\debug\night-shift.exe"`,
+`$fixture = (Resolve-Path fixtures/issues.json).Path`, and
+`$tmp = "C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh"`.
+
+Initial triage (exit `0`):
+
+```text
+fetched 6 issue(s) from fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+processed=6 reused=0 duplicates_recomputed=0
+suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
+report markdown: C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\out\report.md
+report json: C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\out\report.json
+note: dry-run performs no GitHub writes
+```
+
+`stats --state-dir $tmp\state` (exit `0`) and
+`stats --state-dir $tmp\state --fail-if-needs-review` (exit `3`, same output printed first):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+state: schema_version=1 pipeline_version=rules-v1/dup-weighted-jaccard-v1
+issues: 6
+decisions: suggested=4 needs_review=1 skipped=1
+categories: bug=2 enhancement=1 documentation=1 performance=1 unknown=1
+evidence: with_evidence=5 without_evidence=1
+duplicates: with_duplicates=1
+reviews: with_reasons=2
+```
+
+`list --decision suggested --limit 2` (exit `0`, full-snapshot counts preserved):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)
+#101   suggested    bug           0.83  dup=0  Crash when saving a filtered report
+#102   suggested    bug           0.83  dup=1  App crashes saving report with Overdue filter
+```
+
+`list --category bug --min-confidence 0.8 --csv` (exit `0`):
+
+```csv
+number,decision,category,confidence,duplicate_count,title
+101,suggested,bug,0.83,0,Crash when saving a filtered report
+102,suggested,bug,0.83,1,App crashes saving report with Overdue filter
+```
+
+`list --with-duplicates` (exit `0`):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
+#102   suggested    bug           0.83  dup=1  App crashes saving report with Overdue filter
+```
+
+`config` (exit `0`; default configuration shown as TOML, never touching state/logs):
+
+```toml
+[classifier]
+mode = "rules"
+min_confidence = 0.6
+
+[classifier.extra_labels]
+bug = []
+enhancement = []
+documentation = []
+performance = []
+
+[classifier.extra_keywords]
+bug = []
+enhancement = []
+documentation = []
+performance = []
+
+[classifier.llm]
+api_base = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+api_key_env = "OPENAI_API_KEY"
+timeout_secs = 30
+cache = true
+
+[duplicates]
+threshold = 0.35
+max_suggestions = 3
+
+[github]
+api_base = "https://api.github.com"
+token_env = "GITHUB_TOKEN"
+
+[report]
+formats = [
+    "markdown",
+    "json",
+]
+
+[performance]
+jobs = 1
+```
+
+`verify-state --state-dir $tmp\state` (exit `0`):
+
+```text
+state: C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\state\state.json
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+schema_version: 1
+valid: true
+checked: 6
+without_payload: 0
+errors: 0
+```
+
+`history --state-dir $tmp\state --limit 3` (exit `0`):
+
+```text
+log: C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\state\log.jsonl
+total_events: 14
+count checkpoint_saved: 6
+count issue_processed: 6
+count run_completed: 1
+count run_started: 1
+recent (3):
+1798014900 run_completed processed=6 reused=0 duplicates_recomputed=0 total_issues=6
+1798014900 checkpoint_saved number=#106 total_records=6
+1798014900 issue_processed number=#106 classification_reused=false
+```
+
+`report --state-dir $tmp\state --out $tmp\out --check` (exit `0`, no files written).
+
+```text
+checked report files in 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\out' (source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json)
+files=2 match=2 missing=0 drift=0
+  markdown: match (C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\out\report.md)
+  json: match (C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\out\report.json)
+```
+
+(As documented, `--check` matches only when triage used the canonical absolute
+fixture path; a relative `--fixture fixtures/issues.json` later regenerates the
+`Source` label as an absolute path and is reported as drift.)
+
+For `diff`, a temporary copy of the fixture with issue `#104` changed to
+`"state": "closed"` was triaged into `$tmp\state2` (exit `0`:
+
+`fetched 6 issue(s) ... suggested=3 needs_review=1 skipped=2 duplicate_suggestions=1`).
+`diff --from $tmp\state --to $tmp\state2` (exit `0`) and
+`diff --from $tmp\state --to $tmp\state2 --change changed --fail-on-change`
+(exit `3`, same output printed first):
+
+```text
+from: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+to: fixture C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\issues-modified.json
+versions: from=schema_version:1 pipeline_version=rules-v1/dup-weighted-jaccard-v1 to=schema_version:1 pipeline_version=rules-v1/dup-weighted-jaccard-v1
+issues: from=6 to=6
+summary: added=0 removed=0 changed=1 unchanged=5
+~ #104 changed: decision (title=README quickstart has the wrong binary name)
+  decision: suggested -> skipped
+```
+
+Cleanup confirmation: `CLEANUP_DONE=True`.
+
+---
+
+## Historical: post-`0.2.0` initial operator smoke (PRs #21-#25, 176-test tree)
+
+> **Historical capture:** This section records the initial post-`0.2.0` tree
+> containing PRs #21-#25 (`init`, `report`, `list`, runbook, verification
+> scripts) at 176 tests. The current unreleased tree is documented in the
+> section above.
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1 + Git Bash) for the
 post-`0.2.0` `main` tree containing PRs #21-#25 (`init`, `report`, `list`,
