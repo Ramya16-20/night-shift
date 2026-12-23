@@ -241,7 +241,8 @@ stability. For CI-style gates, `stats --fail-if-needs-review` exits `3` after pr
 normal output when any issue needs review, `stats --fail-if-empty` exits `3` after printing
 normal output when the snapshot contains zero issues, and
 `stats --fail-if-missing-evidence` exits `3` after printing normal output when any issue has
-no classification evidence citations (all stats gates may be combined), and
+no classification evidence citations, and `stats --fail-if-duplicates` exits `3` after
+printing normal output when any issue has verified duplicate suggestions (all stats gates may be combined), and
 `diff --fail-on-change` exits `3` after
 printing normal output when issues were added, removed, or changed. Add `--change added`
 (or `removed`/`changed`) to `diff` to limit per-issue rows to one kind; summary counts still
