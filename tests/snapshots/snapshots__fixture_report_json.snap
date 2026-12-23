@@ -1,0 +1,317 @@
+---
+source: tests/snapshots.rs
+expression: json1
+---
+{
+  "schema_version": 1,
+  "source": "fixture fixtures/issues.json",
+  "dry_run": true,
+  "summary": {
+    "issues_fetched": 6,
+    "suggested": 4,
+    "needs_review": 1,
+    "skipped": 1,
+    "duplicate_suggestions": 1
+  },
+  "suggestions": [
+    {
+      "issue": {
+        "number": 101,
+        "title": "Crash when saving a filtered report",
+        "body": "Steps to reproduce:\n1. Open Reports.\n2. Apply the 'Overdue' filter.\n3. Press Save.\n\nThe app exits with an index out of bounds panic.",
+        "state": "open",
+        "author": "mira-fixture",
+        "labels": [
+          "bug",
+          "reports"
+        ],
+        "created_at": "2026-01-15T02:14:00Z",
+        "updated_at": "2026-01-15T02:40:00Z",
+        "comments": 2,
+        "html_url": "https://github.com/example/night-shift/issues/101"
+      },
+      "status": "suggested",
+      "classification": {
+        "issue_number": 101,
+        "category": "bug",
+        "confidence": 0.8276,
+        "evidence": [
+          {
+            "issue_number": 101,
+            "field": "labels",
+            "quote": "bug"
+          },
+          {
+            "issue_number": 101,
+            "field": "title",
+            "quote": "Crash"
+          },
+          {
+            "issue_number": 101,
+            "field": "body",
+            "quote": "Steps to reproduce"
+          },
+          {
+            "issue_number": 101,
+            "field": "body",
+            "quote": "index out of bounds"
+          }
+        ]
+      },
+      "duplicates": [],
+      "reasons": []
+    },
+    {
+      "issue": {
+        "number": 102,
+        "title": "App crashes saving report with Overdue filter",
+        "body": "When I filter reports to Overdue and click Save, the application crashes with an index out of bounds error. Same steps as reported before.",
+        "state": "open",
+        "author": "dev-fixture",
+        "labels": [
+          "bug"
+        ],
+        "created_at": "2026-01-15T03:05:00Z",
+        "updated_at": "2026-01-15T03:05:00Z",
+        "comments": 0,
+        "html_url": "https://github.com/example/night-shift/issues/102"
+      },
+      "status": "suggested",
+      "classification": {
+        "issue_number": 102,
+        "category": "bug",
+        "confidence": 0.8276,
+        "evidence": [
+          {
+            "issue_number": 102,
+            "field": "labels",
+            "quote": "bug"
+          },
+          {
+            "issue_number": 102,
+            "field": "title",
+            "quote": "crashes"
+          },
+          {
+            "issue_number": 102,
+            "field": "body",
+            "quote": "crashes"
+          },
+          {
+            "issue_number": 102,
+            "field": "body",
+            "quote": "index out of bounds"
+          }
+        ]
+      },
+      "duplicates": [
+        {
+          "issue_number": 102,
+          "candidate_number": 101,
+          "similarity": 0.5,
+          "shared_terms": [
+            "app",
+            "bound",
+            "crash",
+            "filter",
+            "index",
+            "overdue",
+            "report",
+            "save",
+            "step"
+          ],
+          "evidence": [
+            {
+              "issue_number": 102,
+              "field": "title",
+              "quote": "App crashes saving report with Overdue filter"
+            },
+            {
+              "issue_number": 102,
+              "field": "body",
+              "quote": "When I filter reports to Overdue and click Save, the application crashes with an index out of bounds error. Same steps as reported before."
+            },
+            {
+              "issue_number": 101,
+              "field": "title",
+              "quote": "Crash when saving a filtered report"
+            },
+            {
+              "issue_number": 101,
+              "field": "body",
+              "quote": "The app exits with an index out of bounds panic."
+            }
+          ]
+        }
+      ],
+      "reasons": []
+    },
+    {
+      "issue": {
+        "number": 103,
+        "title": "Add CSV export for the morning report",
+        "body": "It would help to export the morning triage report as CSV so we can attach it to our stand-up notes.",
+        "state": "open",
+        "author": "sam-fixture",
+        "labels": [
+          "enhancement",
+          "reporting"
+        ],
+        "created_at": "2026-01-15T04:22:00Z",
+        "updated_at": "2026-01-15T04:22:00Z",
+        "comments": 1,
+        "html_url": "https://github.com/example/night-shift/issues/103"
+      },
+      "status": "suggested",
+      "classification": {
+        "issue_number": 103,
+        "category": "enhancement",
+        "confidence": 0.8387,
+        "evidence": [
+          {
+            "issue_number": 103,
+            "field": "labels",
+            "quote": "enhancement"
+          },
+          {
+            "issue_number": 103,
+            "field": "title",
+            "quote": "Add"
+          },
+          {
+            "issue_number": 103,
+            "field": "title",
+            "quote": "export"
+          },
+          {
+            "issue_number": 103,
+            "field": "body",
+            "quote": "would help"
+          }
+        ]
+      },
+      "duplicates": [],
+      "reasons": []
+    },
+    {
+      "issue": {
+        "number": 104,
+        "title": "README quickstart has the wrong binary name",
+        "body": "The quickstart tells users to run `night-shift-triage`, but the crate builds a binary named `night-shift`.",
+        "state": "open",
+        "author": "docs-fixture",
+        "labels": [
+          "documentation"
+        ],
+        "created_at": "2026-01-15T05:10:00Z",
+        "updated_at": "2026-01-15T05:30:00Z",
+        "comments": 0,
+        "html_url": "https://github.com/example/night-shift/issues/104"
+      },
+      "status": "suggested",
+      "classification": {
+        "issue_number": 104,
+        "category": "documentation",
+        "confidence": 0.7929,
+        "evidence": [
+          {
+            "issue_number": 104,
+            "field": "labels",
+            "quote": "documentation"
+          },
+          {
+            "issue_number": 104,
+            "field": "title",
+            "quote": "README"
+          },
+          {
+            "issue_number": 104,
+            "field": "title",
+            "quote": "quickstart"
+          },
+          {
+            "issue_number": 104,
+            "field": "body",
+            "quote": "quickstart"
+          }
+        ]
+      },
+      "duplicates": [],
+      "reasons": []
+    }
+  ],
+  "needs_review": [
+    {
+      "issue": {
+        "number": 105,
+        "title": "It broke again",
+        "body": "Something is not working after the update. Please fix it.",
+        "state": "open",
+        "author": "vague-fixture",
+        "labels": [],
+        "created_at": "2026-01-15T05:45:00Z",
+        "updated_at": "2026-01-15T05:45:00Z",
+        "comments": 0,
+        "html_url": "https://github.com/example/night-shift/issues/105"
+      },
+      "status": "needs_human_review",
+      "classification": {
+        "issue_number": 105,
+        "category": "unknown",
+        "confidence": 0.175,
+        "evidence": []
+      },
+      "duplicates": [],
+      "reasons": [
+        "classification confidence 0.17 is below minimum threshold 0.60",
+        "classification category is unknown",
+        "classification has no evidence citations"
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "issue": {
+        "number": 106,
+        "title": "Triage run takes several minutes on large repositories",
+        "body": "With roughly 5,000 open issues, a dry-run triage pass takes over four minutes on my laptop. Most of the time appears to be spent normalizing issue bodies.",
+        "state": "closed",
+        "author": "perf-fixture",
+        "labels": [
+          "performance"
+        ],
+        "created_at": "2026-01-14T22:00:00Z",
+        "updated_at": "2026-01-15T06:00:00Z",
+        "comments": 3,
+        "html_url": "https://github.com/example/night-shift/issues/106"
+      },
+      "status": "skipped_closed",
+      "classification": {
+        "issue_number": 106,
+        "category": "performance",
+        "confidence": 0.7826,
+        "evidence": [
+          {
+            "issue_number": 106,
+            "field": "labels",
+            "quote": "performance"
+          },
+          {
+            "issue_number": 106,
+            "field": "title",
+            "quote": "takes several minutes"
+          },
+          {
+            "issue_number": 106,
+            "field": "body",
+            "quote": "takes over four minutes"
+          }
+        ]
+      },
+      "duplicates": [],
+      "reasons": [
+        "issue is closed"
+      ]
+    }
+  ]
+}

@@ -4,9 +4,10 @@
 > baseline (`82` tests, pre-PRs #11-#15). Since then, `Cargo.toml` declares
 > `rust-version = "1.85"` (MSRV toolchain not yet verified locally), optional
 > LLM classification (`classifier.mode = "hybrid" | "llm"`) was added off by
-> default, and the local suite grew to `144` tests. See
-> [`../README.md`](../README.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for
-> current status.
+> default, test-only dev-dependencies (`proptest = "1"`, `insta = "1"`) were
+> added for property/snapshot hardening, and the local suite grew to `168`
+> tests. See [`../README.md`](../README.md) and
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) for current status.
 
 This document records the quality checks actually executed locally for
 `night-shift` `0.1.0`, the checks that are **not** available in this
@@ -84,6 +85,32 @@ is unverified. No SonarQube results are claimed or fabricated.
 - Otherwise, accept the local `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo doc --no-deps`, and `cargo test` baseline (and confirm CI passes once a
   remote is configured).
+
+### Test hardening (post-baseline, 2026-12-23)
+
+Test-only dev-dependencies were added under `[dev-dependencies]` in `Cargo.toml`
+(no runtime dependencies added):
+
+- `proptest = "1"` (resolved to `1.12.0` in `Cargo.lock`) — property-based tests
+  in `tests/properties.rs` (11 tests, 64 cases each) covering normalization
+  invariants, duplicate similarity bounds/symmetry/index equivalence, content
+  and basis hashing, `StateSnapshot` JSON round-trips, CSV quoting/formula
+  neutralization, and HTML escaping/URL filtering.
+- `insta = "1"` (resolved to `1.49.0` in `Cargo.lock`) — deterministic snapshot
+  tests in `tests/snapshots.rs` (5 tests) with snapshots committed under
+  `tests/snapshots/` covering fixture Markdown, JSON, CSV, and HTML reports plus
+  classifications/duplicates summaries (verified with `INSTA_UPDATE=no` across
+  two consecutive runs).
+- Targeted edge-case tests in `tests/edge_cases.rs` (8 tests) covering
+  Unicode/emoji/CJK pipeline and report rendering, CSV injection variants,
+  100k+ char multibyte issues and LLM prompt truncation boundaries, empty config
+  and unknown nested keys, `--jobs` CLI override, state mode mismatch, corrupt
+  `state.json`, unwritable state directory, single-issue resume invalidation,
+  and `--watch --cycles 0`.
+
+Current local verification (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+`cargo doc --no-deps` with `RUSTDOCFLAGS=-D warnings`, and `cargo test` with
+`INSTA_UPDATE=no`) exits `0` with **168 passed; 0 failed; 0 ignored**.
 
 ### Optional future checks (not run here)
 
