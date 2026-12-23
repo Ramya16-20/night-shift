@@ -141,6 +141,10 @@ pub struct ListArgs {
     #[arg(long, value_name = "TEXT")]
     pub search: Option<String>,
 
+    /// Only list issues carrying this stored label (case-insensitive exact match).
+    #[arg(long, value_name = "LABEL")]
+    pub label: Option<String>,
+
     /// Maximum number of filtered rows to print (must be >= 1).
     #[arg(long, value_name = "N", value_parser = parse_nonzero_usize)]
     pub limit: Option<usize>,
@@ -689,6 +693,8 @@ mod tests {
             "bug",
             "--search",
             "Crash",
+            "--label",
+            "bug",
             "--limit",
             "5",
             "--min-confidence",
@@ -706,6 +712,7 @@ mod tests {
         assert_eq!(args.decision, Some(DecisionFilter::NeedsReview));
         assert_eq!(args.category, Some(CategoryFilter::Bug));
         assert_eq!(args.search.as_deref(), Some("Crash"));
+        assert_eq!(args.label.as_deref(), Some("bug"));
         assert_eq!(args.limit, Some(5));
         assert_eq!(args.min_confidence, Some(0.75));
         assert!(args.with_duplicates);
@@ -719,6 +726,7 @@ mod tests {
         };
         assert_eq!(default_args.sort, ListSort::Number);
         assert_eq!(default_args.search, None);
+        assert_eq!(default_args.label, None);
         assert_eq!(default_args.limit, None);
         assert!(!default_args.json);
         assert!(!default_args.csv);
