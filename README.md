@@ -4,10 +4,11 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 
 [![Version](https://img.shields.io/badge/version-0.2.0-informational.svg)](CHANGELOG.md)
 [![CI](https://github.com/Ramya16-20/night-shift/actions/workflows/ci.yml/badge.svg)](https://github.com/Ramya16-20/night-shift/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Ramya16-20/night-shift)](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0`):** Local checks pass (`168` tests on `rustc 1.100.1`). Remote GitHub Actions execution for [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml) is pending, and while `Cargo.toml` declares `rust-version = "1.88"`, the MSRV `1.88.0` toolchain has not yet been verified locally.
+> **Status note (`0.2.0`):** Local checks pass (`168` tests on `rustc 1.100.1`). GitHub Actions CI passed on `main` on 2026-12-23 — including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` — and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 
@@ -65,7 +66,7 @@ For full module contracts, invariants, and state schemas, see [`docs/ARCHITECTUR
 
 ## Installation & build
 
-Prerequisites: Rust toolchain (edition `2021`, tested locally with `rustc 1.100.1`; `Cargo.toml` declares MSRV `1.88`, not yet verified locally).
+Prerequisites: Rust toolchain (edition `2021`, tested locally with `rustc 1.100.1`; `Cargo.toml` declares MSRV `1.88`, verified in GitHub Actions on Rust `1.88.0`).
 
 **Windows (PowerShell)** — if Cargo is not on `PATH`:
 
@@ -309,7 +310,7 @@ The local offline suite passes **168 tests** (`0` failed, `0` ignored):
 - Unit tests (`src/` / `lib`): **74**
 - Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (8), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
 
-CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) configures least-privilege (`contents: read`) checks across `ubuntu-latest`, `windows-latest`, and `macos-latest`: formatting/clippy/doc/test (`check`), OS matrix tests (`test-matrix`), Rust `1.88.0` MSRV (`msrv`), `cargo-llvm-cov` LCOV artifact (`coverage`), and `cargo-deny` (`deny` reading [`deny.toml`](deny.toml)). Tag-triggered release builds with SHA-256 checksums are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml). Remote GitHub Actions execution, MSRV `1.88.0`, `cargo-deny`, and coverage have not yet been executed locally or on GitHub. See [`docs/CI_CD.md`](docs/CI_CD.md) for full details, [`docs/QUALITY.md`](docs/QUALITY.md) and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) for `0.2.0` checks and captured evidence, and [`docs/DEMOS.md`](docs/DEMOS.md) for historical `0.1.0` demo transcripts.
+CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-privilege (`contents: read`) checks across `ubuntu-latest`, `windows-latest`, and `macos-latest`: formatting/clippy/doc/test (`check`), OS matrix tests (`test-matrix`), Rust `1.88.0` MSRV (`msrv`), `cargo-llvm-cov` LCOV artifact (`coverage`), and `cargo-deny` (`deny` reading [`deny.toml`](deny.toml)). Tag-triggered release builds with SHA-256 checksums are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml); the `v0.2.0` tag run published `night-shift-0.2.0-*` archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, plus `SHA256SUMS-*.txt` files, in the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0). All CI jobs and the release publish job completed successfully on GitHub Actions on 2026-12-23. See [`docs/CI_CD.md`](docs/CI_CD.md) for full details, [`docs/QUALITY.md`](docs/QUALITY.md) and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) for `0.2.0` checks and captured evidence, and [`docs/DEMOS.md`](docs/DEMOS.md) for historical `0.1.0` demo transcripts.
 
 ## Limitations & pending items
 
@@ -317,9 +318,8 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) configures le
 - **Omega SDK adapter / Tirion build**: native pure-Rust checkpoints/stages are implemented; external Omega/Tirion integration awaits verified specs ([`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md)).
 - **SonarQube scan**: not run (scanner/server unavailable; Rust analyzer support unverified).
 - **Real 6-hour wall-clock run**: watch mode is tested via short fixture runs and fake-clock unit tests, not a full 6-hour overnight run.
-- **Remote GitHub Actions CI run**: workflow committed locally; execution on GitHub Actions is pending.
 - **Live LLM API call**: LLM path verified offline with a fake transport only; no live API call has been executed.
-- **MSRV 1.88 verification**: `rust-version = "1.88"` is declared in `Cargo.toml`, but only `rustc 1.100.1` has been tested locally.
+- **Local MSRV toolchain**: Rust `1.88.0` is not installed on the development machine (only `rustc 1.100.1`), though the GitHub Actions `msrv` job passed on `1.88.0`.
 
 ## Roadmap
 
@@ -331,7 +331,8 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) configures le
 - [x] PR #14: Incremental `DuplicateIndex`, `--jobs` parallel classification, and benchmark.
 - [x] PR #15: Optional OpenAI-compatible LLM classifier (`hybrid`/`llm` modes, caching).
 - [x] PR #16 & release prep (`0.2.0`): `proptest`/`insta` hardening tests, multi-platform CI/release workflows, `deny.toml`, version bump, and refreshed documentation.
-- [ ] Pending external/long-running items: Omega/Tirion integration, SonarQube scan, real 6-hour run, live GitHub Actions run, live LLM API call, MSRV `1.88.0` toolchain check.
+- [x] `v0.2.0` released via GitHub Actions (all four platform archives + `SHA256SUMS-*.txt`); remote CI green including MSRV `1.88.0`, `cargo-deny`, coverage, and OS matrix.
+- [ ] Pending external/long-running items: Omega/Tirion integration, SonarQube scan, real 6-hour run, live LLM API call.
 
 ## Project structure
 

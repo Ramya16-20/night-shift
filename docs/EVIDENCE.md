@@ -167,15 +167,36 @@ Synthetic dense-vocabulary `DuplicateIndex` benchmark results were measured on
 identical suggestions). See [`PERFORMANCE.md`](PERFORMANCE.md) for the full
 table and environment details.
 
+### Remote CI and `v0.2.0` release verification (2026-12-23)
+
+GitHub Actions runs observed via the GitHub REST API:
+
+| Workflow | Trigger / ref | Run | Status |
+| --- | --- | --- | --- |
+| CI | `push` `main` (commit `bd4fd81`) | [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971) | `completed/success` — `check`, `test-matrix` (Linux/Windows/macOS), `msrv` (`1.88.0`), `coverage`, `deny` |
+| Release | `push` tag `v0.2.0` | [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373) | `completed/success` — all four builds + `Publish GitHub Release` |
+
+The published [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) contains:
+
+```text
+night-shift-0.2.0-aarch64-apple-darwin.tar.gz
+night-shift-0.2.0-x86_64-apple-darwin.tar.gz
+night-shift-0.2.0-x86_64-pc-windows-msvc.zip
+night-shift-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+SHA256SUMS-aarch64-apple-darwin.txt
+SHA256SUMS-x86_64-apple-darwin.txt
+SHA256SUMS-x86_64-pc-windows-msvc.txt
+SHA256SUMS-x86_64-unknown-linux-gnu.txt
+```
+
 ### Items not executed / pending (`0.2.0`)
 
 - **Omega SDK adapter / Tirion build**: native pure-Rust checkpoints/stages are implemented; external specs are unavailable.
 - **SonarQube scan**: scanner/server unavailable; Rust analyzer support unverified.
 - **Real six-hour wall-clock watch run**: verified only via short fixture runs and fake-clock unit tests.
-- **Remote GitHub Actions execution**: CI and release workflows committed locally; remote runs pending.
 - **Live LLM API call**: LLM classifier verified offline with a fake transport only.
-- **MSRV `1.88.0` toolchain check**: only `rustc 1.100.1` is installed locally.
-- **Optional local tools not installed**: `cargo-deny`, `cargo-llvm-cov`, `cargo-audit`.
+- **Local MSRV `1.88.0` / `cargo-deny` / `cargo-llvm-cov`**: tools not installed on the local Windows machine; verified by the GitHub Actions `msrv`, `deny`, and `coverage` jobs above.
+- **`cargo-audit`**: not run as a separate tool; CI runs `cargo-deny` `[advisories]` instead.
 
 ---
 

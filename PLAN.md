@@ -45,13 +45,12 @@ Fixture demo works without credentials; restart avoids duplicate work; reports c
 
 - Local Windows checks (`rustc 1.100.1`): `cargo check`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`, `cargo test` (**168 passed, 0 failed, 0 ignored**), and `cargo run --quiet -- --version` (`night-shift 0.2.0`) all exit `0`.
 - Fixture demos (`--fail-after 2` exit `75`, resume, replay, `--jobs 2` byte-identical hashes, `--format markdown,json,csv,html`, `doctor`, `explain 105`, `completions bash`) captured in `docs/EVIDENCE.md`.
+- GitHub Actions (2026-12-23): CI run [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971) passed on `main` (including OS matrix, MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov`); Release run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373) published [v0.2.0](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) with four platform archives and `SHA256SUMS-*.txt` files.
 
 ### Remaining pending external items
 
 - Omega SDK adapter and Tirion build
 - SonarQube scan
 - Real 6-hour wall-clock watch run
-- Remote GitHub Actions execution (`ci.yml` and `release.yml`)
 - Live LLM API call
-- Manual MSRV `1.88.0` toolchain verification (aligned with `Cargo.toml` and `proptest 1.12.0`)
-- Optional local tools not installed: `cargo-deny`, `cargo-llvm-cov`, `cargo-audit`
+- Locally uninstalled optional tools: Rust `1.88.0` toolchain, `cargo-deny`, `cargo-llvm-cov`, `cargo-audit` (MSRV, `cargo-deny`, and coverage verified in GitHub Actions; `cargo-audit` is covered by `cargo-deny` advisories)

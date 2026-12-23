@@ -2,7 +2,12 @@
 
 This document describes the GitHub Actions workflows, dependency policy, release procedure, and local verification equivalents for `night-shift`.
 
-> **Execution status:** All workflows and `deny.toml` are committed locally and have **not** yet been executed on GitHub Actions from this environment. Locally, only the stable Windows checks (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo doc --no-deps` with `-D warnings`, and `cargo test`) have been run; `cargo-deny`, `cargo-llvm-cov`, and MSRV `1.88.0` have **not** been executed locally (those tools/toolchains are not installed in this environment).
+> **Execution status (2026-12-23):** Both workflows have now been executed on GitHub Actions for `Ramya16-20/night-shift`:
+>
+> - **CI** passed on `main` (run [`51258410971`](https://github.com/Ramya16-20/night-shift/actions/runs/51258410971)): `check`, `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (`1.88.0`), `coverage` (`cargo-llvm-cov`), and `deny` (`cargo-deny`) all completed successfully.
+> - **Release** passed for tag `v0.2.0` (run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373)): all four cross-platform builds and the `Publish GitHub Release` job succeeded, publishing [v0.2.0](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) with archives and `SHA256SUMS-*.txt` files.
+>
+> Locally on Windows (`rustc 1.100.1`), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo doc --no-deps` with `-D warnings`, and `cargo test` (168 passed) have been run. The local machine does not have `cargo-deny`, `cargo-llvm-cov`, or the Rust `1.88.0` toolchain installed; those checks are verified by the GitHub Actions runs above and remain unexecuted locally.
 
 ## Workflows overview
 
@@ -11,7 +16,7 @@ This document describes the GitHub Actions workflows, dependency policy, release
 | CI | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | `push` (`main`), `pull_request`, `workflow_dispatch` | `contents: read` | Cancel in-progress per workflow + ref |
 | Release | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | `push` tags `v*`, `workflow_dispatch` | Workflow `contents: read`; `publish` job `contents: write` | Never cancel in-progress per workflow + ref |
 
-Neither workflow uses `pull_request_target`. All third-party actions are pinned at maintained major versions (`actions/checkout@v4`, `actions/upload-artifact@v4`, `actions/download-artifact@v4`, `Swatinem/rust-cache@v2`, `EmbarkStudios/cargo-deny-action@v2`, `softprops/action-gh-release@v2`), with `dtolnay/rust-toolchain@stable` (`@master` with `toolchain: "1.88.0"` for MSRV) and `taiki-e/install-action@cargo-llvm-cov`.
+Neither workflow uses `pull_request_target`. All third-party actions are pinned at maintained major versions (`actions/checkout@v7`, `actions/upload-artifact@v4`, `actions/download-artifact@v4`, `Swatinem/rust-cache@v2`, `EmbarkStudios/cargo-deny-action@v2`, `softprops/action-gh-release@v2`), with `dtolnay/rust-toolchain@stable` (`@master` with `toolchain: "1.88.0"` for MSRV) and `taiki-e/install-action@cargo-llvm-cov`.
 
 ## CI jobs (`.github/workflows/ci.yml`)
 
@@ -30,7 +35,7 @@ Neither workflow uses `pull_request_target`. All third-party actions are pinned 
 - All runtime dependencies declare `rust-version <= 1.88`.
 - Test-only dev-dependency `proptest 1.12.0` declares `rust-version = "1.88"`.
 
-Because the `1.88.0` toolchain is not installed locally, the `msrv` job has **not** been verified here. `Cargo.toml` declares `rust-version = "1.88"` so the runtime dependencies and dev-dependency `proptest 1.12.0` are both aligned with the MSRV job.
+The `msrv` job ran on GitHub Actions on 2026-12-23 and passed on Rust `1.88.0` (`cargo check --all-targets --locked` and `cargo test --locked`). The `1.88.0` toolchain is still not installed on the local Windows development machine, so local verification uses `rustc 1.100.1`.
 
 ## Dependency policy (`deny.toml`)
 
@@ -38,10 +43,10 @@ Because the `1.88.0` toolchain is not installed locally, the `msrv` job has **no
 
 - **`[advisories]`**: flags vulnerabilities via RustSec defaults, warns on `yanked` crates, and checks `unmaintained = "workspace"`.
 - **`[licenses]`**: uses `version = 2` with `confidence-threshold = 0.8` and an explicit permissive SPDX `allow` list derived from `cargo metadata --locked` (`MIT`, `MIT-0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Unicode-3.0`, `Zlib`, `MPL-2.0`, `CC0-1.0`, `BSL-1.0`, `CDLA-Permissive-2.0`, `0BSD`, `Unlicense`). No OpenSSL crate is present in `Cargo.lock`.
-- **`[bans]`**: sets `multiple-versions = "warn"` (currently `cpufeatures 0.2.17`/`0.3.2` and `windows-sys 0.52.0`/`0.101.0` appear in the locked graph), `wildcards = "deny"`, and `highlight = "all"`.
+- **`[bans]`**: sets `multiple-versions = "warn"` (currently `windows-sys 0.52.0`/`0.101.0` appear in the locked graph), `wildcards = "deny"`, and `highlight = "all"`.
 - **`[sources]`**: sets `unknown-registry = "deny"`, `unknown-git = "deny"`, and restricts registries to `https://github.com/rust-lang/crates.io-index`.
 
-> **Not locally executed:** `cargo-deny` is not installed in this environment, so `cargo deny check` has not been run locally. Note that newer `cargo-deny` releases may emit deprecation notices for `[licenses] version = 2`; adjust only after running `cargo deny check` on CI or locally.
+> **Execution status:** The `deny` job (`cargo-deny-action@v2` with `command: check`) passed on GitHub Actions for the `0.2.0` CI runs on 2026-12-23. `cargo-deny` is not installed on the local Windows machine, so `cargo deny check` has not been run locally. Note that newer `cargo-deny` releases may emit deprecation notices for `[licenses] version = 2`; adjust only after reviewing local `cargo deny check` output.
 
 ## Release workflow (`.github/workflows/release.yml`)
 
@@ -79,6 +84,16 @@ git push origin vX.Y.Z
 
 4. Monitor the `Release` workflow on GitHub Actions until all four target builds and the `Publish GitHub Release` job complete.
 5. Verify the attached archives and `SHA256SUMS-*.txt` files on the GitHub Release page (for example, `sha256sum -c SHA256SUMS-x86_64-unknown-linux-gnu.txt` on Linux).
+
+### Verified `v0.2.0` release run
+
+On 2026-12-23 the annotated tag `v0.2.0` triggered release run [`51257709373`](https://github.com/Ramya16-20/night-shift/actions/runs/51257709373), which completed successfully. The [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) contains:
+
+- `night-shift-0.2.0-x86_64-unknown-linux-gnu.tar.gz`
+- `night-shift-0.2.0-x86_64-pc-windows-msvc.zip`
+- `night-shift-0.2.0-aarch64-apple-darwin.tar.gz`
+- `night-shift-0.2.0-x86_64-apple-darwin.tar.gz`
+- `SHA256SUMS-x86_64-unknown-linux-gnu.txt`, `SHA256SUMS-x86_64-pc-windows-msvc.txt`, `SHA256SUMS-aarch64-apple-darwin.txt`, `SHA256SUMS-x86_64-apple-darwin.txt`
 
 ## Local equivalents
 
@@ -121,4 +136,5 @@ cargo +1.88.0 test --locked
 - **Dependabot:** [`.github/dependabot.yml`](../.github/dependabot.yml) opens weekly PRs against `main` for both `cargo` and `github-actions` ecosystems.
 - **Action version bumps:** Keep action majors consistent across `ci.yml` and `release.yml` when reviewing Dependabot PRs (for example, upgrading `actions/checkout` across both workflows together).
 - **Keeping `deny.toml` current:** When adding or upgrading dependencies, review any license or duplicate-version changes reported by the `deny` job. Only add SPDX identifiers for verified permissive licenses or scoped exceptions with a written reason.
-- **Pending external items:** Remote GitHub Actions execution, MSRV `1.88.0` verification, SonarQube analysis, and a real 6-hour overnight watch run remain pending.
+- **Verified remotely (2026-12-23):** GitHub Actions CI (all five jobs, including MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov`) and the `v0.2.0` release workflow (all four platform archives, checksums, and GitHub Release publication).
+- **Pending external items:** SonarQube analysis, a real 6-hour overnight watch run, a live LLM API call, and Omega/Tirion integration remain pending.
