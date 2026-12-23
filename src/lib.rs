@@ -49,7 +49,7 @@ use crate::intake::FetchRequest;
 use crate::intake::IssueSource;
 use crate::llm::ConfiguredClassifier;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
-use crate::ops::{run_completions, run_doctor, run_explain};
+use crate::ops::{run_completions, run_doctor, run_explain, run_init};
 use crate::pipeline::{
     run_pipeline_with_policy_parallel, run_watch_with_policy_parallel, stage_intake,
     PipelineConfig, PipelineOutcome, PipelinePolicy, WatchConfig, WatchOutcome,
@@ -193,6 +193,16 @@ where
             Ok(TriageRun::Interrupted(message)) => {
                 eprintln!("interrupted: {message}");
                 ExitCode::from(INTERRUPT_EXIT_CODE)
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::from(1)
+            }
+        },
+        Some(Command::Init(init_args)) => match run_init(&init_args) {
+            Ok(message) => {
+                println!("{message}");
+                ExitCode::SUCCESS
             }
             Err(err) => {
                 eprintln!("error: {err}");

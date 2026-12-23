@@ -1,4 +1,4 @@
-//! Operator commands: `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `doctor`, `explain`, and `completions`.
 
 use std::fmt::{self, Write as _};
 use std::fs::{self, OpenOptions};
@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::CommandFactory;
 use serde::{Deserialize, Serialize};
 
-use crate::cli::{Cli, CompletionsArgs, DoctorArgs, ExplainArgs};
+use crate::cli::{Cli, CompletionsArgs, DoctorArgs, ExplainArgs, InitArgs};
 use crate::config::Config;
 use crate::error::StateError;
 use crate::intake::github::{fetch_rate_limit, parse_repo, HttpTransport, UreqTransport};
@@ -26,6 +26,63 @@ static PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Number of hex characters displayed for short content and basis hashes in `explain`.
 const SHORT_HASH_LEN: usize = 12;
+
+/// Starter configuration template copied from `night-shift.example.toml` at build time.
+pub const CONFIG_TEMPLATE: &str = include_str!("../night-shift.example.toml");
+
+/// Execute `night-shift init` to write a validated starter configuration file.
+pub fn run_init(args: &InitArgs) -> Result<String, String> {
+    let path = &args.output;
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|err| {
+                format!("failed to create directory '{}': {err}", parent.display())
+            })?;
+        }
+    }
+
+    let mut options = OpenOptions::new();
+    options.write(true);
+    if args.force {
+        options.create(true).truncate(true);
+    } else {
+        options.create_new(true);
+    }
+
+    let mut file = match options.open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(format!(
+                "configuration file '{}' already exists; pass --force to overwrite",
+                path.display()
+            ));
+        }
+        Err(err) => {
+            return Err(format!(
+                "failed to create configuration file '{}': {err}",
+                path.display()
+            ));
+        }
+    };
+
+    file.write_all(CONFIG_TEMPLATE.as_bytes()).map_err(|err| {
+        format!(
+            "failed to write configuration file '{}': {err}",
+            path.display()
+        )
+    })?;
+    file.sync_all().map_err(|err| {
+        format!(
+            "failed to flush configuration file '{}': {err}",
+            path.display()
+        )
+    })?;
+
+    Ok(format!(
+        "wrote configuration template to '{}'",
+        path.display()
+    ))
+}
 
 /// Status level for an individual [`DoctorCheck`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

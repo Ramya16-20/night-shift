@@ -92,6 +92,9 @@ cargo install --path .
 ## Quick start
 
 ```sh
+# 0. Write a starter night-shift.toml template (optional; defaults work without it)
+cargo run -- init
+
 # 1. Offline fixture triage (default: markdown + json reports)
 cargo run -- triage --fixture fixtures/issues.json --dry-run
 
@@ -109,7 +112,7 @@ cargo run -- triage --fixture fixtures/issues.json --format markdown,json,csv,ht
 # 5. Live read-only GitHub intake (GITHUB_TOKEN is optional for public repos)
 cargo run -- triage --repo owner/name --dry-run
 
-# 6. Operator commands
+# 7. Operator commands
 cargo run -- doctor --fixture fixtures/issues.json --state-dir .night-shift
 cargo run -- explain 101 --state-dir .night-shift
 cargo run -- completions powershell
@@ -140,6 +143,15 @@ Running `night-shift` with no arguments, `--help` (`-h`), or `--version` (`-V`) 
 | `--duration <DURATION>` | none | Optional total duration bound for `--watch`. |
 | `--cycles <N>` | none | Optional maximum number of completed cycles (`>= 1`). |
 | `--jobs <N>` | `1` (or `[performance].jobs`) | Classification worker threads (`0` = auto up to `64`, max `64`; sequential when `1` or with `--fail-after`). |
+
+### `night-shift init [OPTIONS]`
+
+Writes the commented starter configuration template bundled from `night-shift.example.toml` to a file, creating missing parent directories. Never touches state or GitHub.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--output <PATH>` | `night-shift.toml` | Destination path for the generated configuration file. |
+| `--force` | off | Overwrite an existing file; without this flag an existing target fails with exit `1` and is left unchanged. |
 
 ### `night-shift doctor [OPTIONS]`
 

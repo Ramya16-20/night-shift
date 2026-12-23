@@ -41,6 +41,10 @@ fn fixture_path() -> PathBuf {
         .join("issues.json")
 }
 
+fn example_config_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("night-shift.example.toml")
+}
+
 fn cli_cmd() -> Command {
     Command::new(env!("CARGO_BIN_EXE_night-shift"))
 }
@@ -72,9 +76,73 @@ fn top_level_help_lists_all_operator_commands() {
     let output = run_cli(&["--help"]);
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    for cmd in ["triage", "doctor", "explain", "completions"] {
+    for cmd in ["triage", "init", "doctor", "explain", "completions"] {
         assert!(stdout.contains(cmd), "help missing '{cmd}':\n{stdout}");
     }
+}
+
+#[test]
+fn init_creates_default_template_and_doctor_accepts_it() {
+    let temp = TempDir::new("init-default");
+    let output = cli_cmd()
+        .current_dir(&temp.path)
+        .args(["init"])
+        .output()
+        .expect("init runs");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("wrote configuration template"), "{stdout}");
+    assert!(stdout.contains("night-shift.toml"), "{stdout}");
+
+    let cfg_path = temp.path.join("night-shift.toml");
+    let written = fs::read_to_string(&cfg_path).expect("default config written");
+    let expected = fs::read_to_string(example_config_path()).expect("example template readable");
+    assert_eq!(written, expected);
+
+    let doctor = run_cli(&[
+        "doctor",
+        "--config",
+        cfg_path.to_str().unwrap(),
+        "--state-dir",
+        temp.path.join("state").to_str().unwrap(),
+    ]);
+    assert_eq!(doctor.status.code(), Some(0));
+    let doctor_stdout = String::from_utf8(doctor.stdout).unwrap();
+    assert!(doctor_stdout.contains("[ok] config:"), "{doctor_stdout}");
+    assert!(
+        doctor_stdout.contains("night-shift.toml"),
+        "{doctor_stdout}"
+    );
+}
+
+#[test]
+fn init_creates_parent_directories_and_requires_force_to_overwrite() {
+    let temp = TempDir::new("init-nested");
+    let cfg_path = temp.path.join("nested").join("config").join("custom.toml");
+    let first = run_cli(&["init", "--output", cfg_path.to_str().unwrap()]);
+    assert_eq!(first.status.code(), Some(0));
+    assert_eq!(
+        fs::read_to_string(&cfg_path).unwrap(),
+        fs::read_to_string(example_config_path()).unwrap()
+    );
+
+    fs::write(&cfg_path, "# custom settings\n").unwrap();
+    let refused = run_cli(&["init", "--output", cfg_path.to_str().unwrap()]);
+    assert_eq!(refused.status.code(), Some(1));
+    let stderr = String::from_utf8(refused.stderr).unwrap();
+    assert!(stderr.contains("already exists"), "{stderr}");
+    assert!(stderr.contains("--force"), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(&cfg_path).unwrap(),
+        "# custom settings\n"
+    );
+
+    let forced = run_cli(&["init", "--output", cfg_path.to_str().unwrap(), "--force"]);
+    assert_eq!(forced.status.code(), Some(0));
+    assert_eq!(
+        fs::read_to_string(&cfg_path).unwrap(),
+        fs::read_to_string(example_config_path()).unwrap()
+    );
 }
 
 #[test]
