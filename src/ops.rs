@@ -12,8 +12,8 @@ use clap::CommandFactory;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{
-    CategoryFilter, Cli, CompletionsArgs, DecisionFilter, DiffArgs, DoctorArgs, ExplainArgs,
-    InitArgs, ListArgs, ReportArgs, StatsArgs,
+    CategoryFilter, ChangeFilter, Cli, CompletionsArgs, DecisionFilter, DiffArgs, DoctorArgs,
+    ExplainArgs, InitArgs, ListArgs, ReportArgs, StatsArgs,
 };
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
@@ -832,8 +832,20 @@ pub fn run_diff(args: &DiffArgs) -> Result<DiffRun, String> {
         }
     }
 
-    let gate_failed =
-        args.fail_on_change && (output.added > 0 || output.removed > 0 || output.changed > 0);
+    if let Some(filter) = args.change {
+        let kind = match filter {
+            ChangeFilter::Added => "added",
+            ChangeFilter::Removed => "removed",
+            ChangeFilter::Changed => "changed",
+        };
+        output.changes.retain(|change| change.change == kind);
+    }
+    let has_changes = if args.change.is_some() {
+        !output.changes.is_empty()
+    } else {
+        output.added > 0 || output.removed > 0 || output.changed > 0
+    };
+    let gate_failed = args.fail_on_change && has_changes;
     let rendered = if args.json {
         let mut json = serde_json::to_string_pretty(&output)
             .map_err(|err| format!("failed to serialize diff JSON: {err}"))?;
