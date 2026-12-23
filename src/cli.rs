@@ -628,4 +628,318 @@ mod tests {
             assert!(parse_confidence(bad).is_err(), "expected '{bad}' to fail");
         }
     }
+
+    #[test]
+    fn cli_parses_report_check_options_and_requires_check_for_json() {
+        let cli = Cli::try_parse_from([
+            "night-shift",
+            "report",
+            "--state-dir",
+            "/tmp/state",
+            "--out",
+            "/tmp/out",
+            "--format",
+            "markdown,csv",
+            "--format",
+            "html",
+            "--check",
+            "--json",
+        ])
+        .expect("valid report args");
+        let Some(Command::Report(args)) = cli.command else {
+            panic!("expected report command");
+        };
+        assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
+        assert_eq!(args.out, PathBuf::from("/tmp/out"));
+        assert_eq!(
+            args.format,
+            Some(vec![
+                "markdown".to_string(),
+                "csv".to_string(),
+                "html".to_string()
+            ])
+        );
+        assert!(args.check);
+        assert!(args.json);
+
+        let default = Cli::try_parse_from(["night-shift", "report"]).expect("default report args");
+        let Some(Command::Report(default_args)) = default.command else {
+            panic!("expected report command");
+        };
+        assert_eq!(default_args.state_dir, PathBuf::from(DEFAULT_STATE_DIR));
+        assert_eq!(default_args.out, PathBuf::from(DEFAULT_OUT_DIR));
+        assert!(!default_args.check);
+        assert!(!default_args.json);
+
+        let err = Cli::try_parse_from(["night-shift", "report", "--json"])
+            .expect_err("--json requires --check");
+        assert!(err.to_string().contains("--check"), "{err}");
+    }
+
+    #[test]
+    fn cli_parses_list_filters_sort_search_and_rejects_conflicts() {
+        let cli = Cli::try_parse_from([
+            "night-shift",
+            "list",
+            "--state-dir",
+            "/tmp/state",
+            "--decision",
+            "needs_review",
+            "--category",
+            "bug",
+            "--search",
+            "Crash",
+            "--limit",
+            "5",
+            "--min-confidence",
+            "0.75",
+            "--with-duplicates",
+            "--sort",
+            "confidence",
+            "--csv",
+        ])
+        .expect("valid list args");
+        let Some(Command::List(args)) = cli.command else {
+            panic!("expected list command");
+        };
+        assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
+        assert_eq!(args.decision, Some(DecisionFilter::NeedsReview));
+        assert_eq!(args.category, Some(CategoryFilter::Bug));
+        assert_eq!(args.search.as_deref(), Some("Crash"));
+        assert_eq!(args.limit, Some(5));
+        assert_eq!(args.min_confidence, Some(0.75));
+        assert!(args.with_duplicates);
+        assert_eq!(args.sort, ListSort::Confidence);
+        assert!(args.csv);
+        assert!(!args.json);
+
+        let default = Cli::try_parse_from(["night-shift", "list"]).expect("default list args");
+        let Some(Command::List(default_args)) = default.command else {
+            panic!("expected list command");
+        };
+        assert_eq!(default_args.sort, ListSort::Number);
+        assert_eq!(default_args.search, None);
+        assert_eq!(default_args.limit, None);
+        assert!(!default_args.json);
+        assert!(!default_args.csv);
+
+        let conflict = Cli::try_parse_from(["night-shift", "list", "--json", "--csv"])
+            .expect_err("--json and --csv conflict");
+        assert!(
+            conflict.to_string().contains("--json") || conflict.to_string().contains("--csv"),
+            "{conflict}"
+        );
+
+        for bad in [
+            ["night-shift", "list", "--limit", "0"],
+            ["night-shift", "list", "--min-confidence", "1.5"],
+            ["night-shift", "list", "--sort", "oldest"],
+            ["night-shift", "list", "--category", "security"],
+        ] {
+            assert!(
+                Cli::try_parse_from(bad).is_err(),
+                "expected {bad:?} to fail"
+            );
+        }
+    }
+
+    #[test]
+    fn cli_parses_history_event_filters_and_gates() {
+        let cli = Cli::try_parse_from([
+            "night-shift",
+            "history",
+            "--state-dir",
+            "/tmp/state",
+            "--limit",
+            "7",
+            "--event",
+            "run_started,run_completed",
+            "--event",
+            "rate_limited",
+            "--fail-on-event",
+            "run_interrupted",
+            "--fail-on-event",
+            "rate_limited",
+            "--json",
+        ])
+        .expect("valid history args");
+        let Some(Command::History(args)) = cli.command else {
+            panic!("expected history command");
+        };
+        assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
+        assert_eq!(args.limit, Some(7));
+        assert_eq!(
+            args.event,
+            vec![
+                HistoryEventFilter::RunStarted,
+                HistoryEventFilter::RunCompleted,
+                HistoryEventFilter::RateLimited
+            ]
+        );
+        assert_eq!(
+            args.fail_on_event,
+            vec![
+                HistoryEventFilter::RunInterrupted,
+                HistoryEventFilter::RateLimited
+            ]
+        );
+        assert!(args.json);
+
+        let default =
+            Cli::try_parse_from(["night-shift", "history"]).expect("default history args");
+        let Some(Command::History(default_args)) = default.command else {
+            panic!("expected history command");
+        };
+        assert_eq!(default_args.limit, None);
+        assert!(default_args.event.is_empty());
+        assert!(default_args.fail_on_event.is_empty());
+
+        for flag in ["--event", "--fail-on-event"] {
+            assert!(
+                Cli::try_parse_from(["night-shift", "history", flag, "not_an_event"]).is_err(),
+                "expected invalid {flag} value to fail"
+            );
+        }
+        assert!(Cli::try_parse_from(["night-shift", "history", "--limit", "0"]).is_err());
+    }
+
+    #[test]
+    fn cli_parses_remaining_operator_subcommands_and_flag_defaults() {
+        let stats = Cli::try_parse_from([
+            "night-shift",
+            "stats",
+            "--state-dir",
+            "/tmp/state",
+            "--json",
+            "--fail-if-needs-review",
+            "--fail-if-empty",
+        ])
+        .expect("valid stats args");
+        let Some(Command::Stats(args)) = stats.command else {
+            panic!("expected stats command");
+        };
+        assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
+        assert!(args.json);
+        assert!(args.fail_if_needs_review);
+        assert!(args.fail_if_empty);
+
+        let diff = Cli::try_parse_from([
+            "night-shift",
+            "diff",
+            "--from",
+            "/tmp/from",
+            "--to",
+            "/tmp/to",
+            "--change",
+            "added",
+            "--json",
+            "--fail-on-change",
+        ])
+        .expect("valid diff args");
+        let Some(Command::Diff(args)) = diff.command else {
+            panic!("expected diff command");
+        };
+        assert_eq!(args.from, PathBuf::from("/tmp/from"));
+        assert_eq!(args.to, PathBuf::from("/tmp/to"));
+        assert_eq!(args.change, Some(ChangeFilter::Added));
+        assert!(args.json);
+        assert!(args.fail_on_change);
+
+        let verify = Cli::try_parse_from([
+            "night-shift",
+            "verify-state",
+            "--state-dir",
+            "/tmp/state",
+            "--strict",
+            "--json",
+        ])
+        .expect("valid verify-state args");
+        let Some(Command::VerifyState(args)) = verify.command else {
+            panic!("expected verify-state command");
+        };
+        assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
+        assert!(args.strict);
+        assert!(args.json);
+
+        let doctor = Cli::try_parse_from([
+            "night-shift",
+            "doctor",
+            "--config",
+            "/tmp/night-shift.toml",
+            "--state-dir",
+            "/tmp/state",
+            "--fixture",
+            "/tmp/issues.json",
+            "--online",
+            "--json",
+        ])
+        .expect("valid doctor args");
+        let Some(Command::Doctor(args)) = doctor.command else {
+            panic!("expected doctor command");
+        };
+        assert_eq!(args.config, Some(PathBuf::from("/tmp/night-shift.toml")));
+        assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
+        assert_eq!(args.fixture, Some(PathBuf::from("/tmp/issues.json")));
+        assert_eq!(args.repo, None);
+        assert!(args.online);
+        assert!(args.json);
+
+        let conflict = Cli::try_parse_from([
+            "night-shift",
+            "doctor",
+            "--fixture",
+            "/tmp/issues.json",
+            "--repo",
+            "owner/name",
+        ])
+        .expect_err("--fixture and --repo conflict");
+        assert!(
+            conflict.to_string().contains("--fixture") || conflict.to_string().contains("--repo"),
+            "{conflict}"
+        );
+
+        let config = Cli::try_parse_from([
+            "night-shift",
+            "config",
+            "--config",
+            "/tmp/night-shift.toml",
+            "--json",
+        ])
+        .expect("valid config args");
+        let Some(Command::Config(args)) = config.command else {
+            panic!("expected config command");
+        };
+        assert_eq!(args.config, Some(PathBuf::from("/tmp/night-shift.toml")));
+        assert!(args.json);
+
+        let init = Cli::try_parse_from([
+            "night-shift",
+            "init",
+            "--output",
+            "/tmp/night-shift.toml",
+            "--force",
+        ])
+        .expect("valid init args");
+        let Some(Command::Init(args)) = init.command else {
+            panic!("expected init command");
+        };
+        assert_eq!(args.output, PathBuf::from("/tmp/night-shift.toml"));
+        assert!(args.force);
+
+        let explain = Cli::try_parse_from([
+            "night-shift",
+            "explain",
+            "105",
+            "--state-dir",
+            "/tmp/state",
+            "--json",
+        ])
+        .expect("valid explain args");
+        let Some(Command::Explain(args)) = explain.command else {
+            panic!("expected explain command");
+        };
+        assert_eq!(args.number, 105);
+        assert_eq!(args.state_dir, PathBuf::from("/tmp/state"));
+        assert!(args.json);
+    }
 }
