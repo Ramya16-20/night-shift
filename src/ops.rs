@@ -1,4 +1,4 @@
-//! Operator commands: `init`, `report`, `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `report`, `list`, `doctor`, `explain`, and `completions`.
 
 use std::fmt::{self, Write as _};
 use std::fs::{self, OpenOptions};
@@ -10,7 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::CommandFactory;
 use serde::{Deserialize, Serialize};
 
-use crate::cli::{Cli, CompletionsArgs, DoctorArgs, ExplainArgs, InitArgs, ReportArgs};
+use crate::cli::{
+    Cli, CompletionsArgs, DecisionFilter, DoctorArgs, ExplainArgs, InitArgs, ListArgs, ReportArgs,
+};
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
 use crate::intake::github::{fetch_rate_limit, parse_repo, HttpTransport, UreqTransport};
@@ -252,6 +254,148 @@ pub fn run_report(args: &ReportArgs) -> Result<ReportRun, String> {
         report,
         written,
     })
+}
+
+/// One stored issue row emitted by `night-shift list`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ListEntry {
+    /// Issue number.
+    pub number: u64,
+    /// Human-friendly decision string (`suggested`, `needs_review`, or `skipped`).
+    pub decision: &'static str,
+    /// Stable classification category name.
+    pub category: &'static str,
+    /// Stored classification confidence.
+    pub confidence: f64,
+    /// Number of verified duplicate suggestions kept for this issue.
+    pub duplicate_count: usize,
+    /// Stored issue title, when the state snapshot includes the issue payload.
+    pub title: Option<String>,
+}
+
+/// Aggregated output payload for `night-shift list` (text and `--json`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ListOutput {
+    /// Human-readable source label reconstructed from the stored fingerprint.
+    pub source: String,
+    /// Total number of issue records in `state.json`.
+    pub total_issues: usize,
+    /// Number of records included in `issues` after optional decision filtering.
+    pub shown: usize,
+    /// Count of stored suggested issues across the full snapshot.
+    pub suggested: usize,
+    /// Count of stored needs-review issues across the full snapshot.
+    pub needs_review: usize,
+    /// Count of stored skipped issues across the full snapshot.
+    pub skipped: usize,
+    /// Matching records sorted by ascending issue number.
+    pub issues: Vec<ListEntry>,
+}
+
+/// Execute `night-shift list` to display stored triage decisions.
+pub fn run_list(args: &ListArgs) -> Result<String, String> {
+    let store = StateStore::new(&args.state_dir);
+    let state_path = store.state_path();
+    let snapshot = store
+        .load_raw_if_exists()
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "no state found at {}; run triage first",
+                state_path.display()
+            )
+        })?;
+
+    if snapshot.schema_version != STATE_SCHEMA_VERSION {
+        return Err(StateError::IncompatibleSchemaVersion {
+            path: state_path,
+            found: snapshot.schema_version,
+            expected: STATE_SCHEMA_VERSION,
+        }
+        .to_string());
+    }
+
+    let mut output = ListOutput {
+        source: display_source_label(&snapshot.source),
+        total_issues: snapshot.issues.len(),
+        shown: 0,
+        suggested: 0,
+        needs_review: 0,
+        skipped: 0,
+        issues: Vec::new(),
+    };
+
+    for (&number, record) in &snapshot.issues {
+        match record.verified.status {
+            Status::Suggested => output.suggested += 1,
+            Status::NeedsHumanReview => output.needs_review += 1,
+            Status::SkippedClosed => output.skipped += 1,
+        }
+
+        let matches_filter = match args.decision {
+            None => true,
+            Some(DecisionFilter::Suggested) => record.verified.status == Status::Suggested,
+            Some(DecisionFilter::NeedsReview) => record.verified.status == Status::NeedsHumanReview,
+            Some(DecisionFilter::Skipped) => record.verified.status == Status::SkippedClosed,
+        };
+        if !matches_filter {
+            continue;
+        }
+
+        output.shown += 1;
+        output.issues.push(ListEntry {
+            number,
+            decision: decision_label(record.verified.status),
+            category: record.classification.category.as_str(),
+            confidence: record.classification.confidence,
+            duplicate_count: record.verified.duplicates.len(),
+            title: record.issue.as_ref().map(|issue| issue.title.clone()),
+        });
+    }
+
+    if args.json {
+        let mut json = serde_json::to_string_pretty(&output)
+            .map_err(|err| format!("failed to serialize issue list JSON: {err}"))?;
+        json.push('\n');
+        Ok(json)
+    } else {
+        Ok(render_list_text(&output))
+    }
+}
+
+fn render_list_text(output: &ListOutput) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "source: {}", output.source);
+    let _ = writeln!(
+        out,
+        "issues: {} (shown {}; suggested={} needs_review={} skipped={})",
+        output.total_issues, output.shown, output.suggested, output.needs_review, output.skipped
+    );
+    for entry in &output.issues {
+        let title = entry
+            .title
+            .as_deref()
+            .map(sanitize_inline_title)
+            .unwrap_or_else(|| "(issue payload not stored)".to_string());
+        let _ = writeln!(
+            out,
+            "#{:<5} {:<12} {:<13} {:.2}  dup={:<2} {}",
+            entry.number,
+            entry.decision,
+            entry.category,
+            entry.confidence,
+            entry.duplicate_count,
+            title
+        );
+    }
+    out
+}
+
+fn sanitize_inline_title(title: &str) -> String {
+    title
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect()
 }
 
 /// Execute `night-shift doctor`, remaining offline unless `args.online` is set.

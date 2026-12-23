@@ -33,6 +33,8 @@ pub enum Command {
     Init(InitArgs),
     /// Regenerate morning reports from saved checkpoint state without refetching.
     Report(ReportArgs),
+    /// List stored triage decisions from checkpoint state.
+    List(ListArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
@@ -71,6 +73,36 @@ pub struct ReportArgs {
     /// Report format(s): markdown, json, csv, html (comma-separated or repeated).
     #[arg(long = "format", value_name = "FORMAT", value_delimiter = ',')]
     pub format: Option<Vec<String>>,
+}
+
+/// Stored decision filter for `night-shift list --decision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum DecisionFilter {
+    /// Issues routed to suggestions.
+    #[value(name = "suggested")]
+    Suggested,
+    /// Issues routed to human review.
+    #[value(name = "needs_review")]
+    NeedsReview,
+    /// Closed issues that were skipped.
+    #[value(name = "skipped")]
+    Skipped,
+}
+
+/// Options for the `list` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct ListArgs {
+    /// Directory containing durable checkpoint state (`state.json`).
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
+    pub state_dir: PathBuf,
+
+    /// Only list issues with this stored decision.
+    #[arg(long, value_enum, value_name = "DECISION")]
+    pub decision: Option<DecisionFilter>,
+
+    /// Print the issue list as pretty-printed JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Options for the `doctor` subcommand.
