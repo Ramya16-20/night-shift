@@ -426,13 +426,15 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         issues: Vec::new(),
     };
 
-    for (&number, record) in &snapshot.issues {
+    for record in snapshot.issues.values() {
         match record.verified.status {
             Status::Suggested => output.suggested += 1,
             Status::NeedsHumanReview => output.needs_review += 1,
             Status::SkippedClosed => output.skipped += 1,
         }
+    }
 
+    for (&number, record) in &snapshot.issues {
         let matches_filter = match args.decision {
             None => true,
             Some(DecisionFilter::Suggested) => record.verified.status == Status::Suggested,

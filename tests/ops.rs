@@ -988,6 +988,9 @@ fn list_supports_category_and_limit_filters() {
     assert_eq!(limited.status.code(), Some(0));
     let limited_json: Value = serde_json::from_slice(&limited.stdout).unwrap();
     assert_eq!(limited_json["shown"], Value::from(2));
+    assert_eq!(limited_json["suggested"], Value::from(4));
+    assert_eq!(limited_json["needs_review"], Value::from(1));
+    assert_eq!(limited_json["skipped"], Value::from(1));
     let limited_numbers = limited_json["issues"]
         .as_array()
         .unwrap()
@@ -995,6 +998,22 @@ fn list_supports_category_and_limit_filters() {
         .map(|entry| entry["number"].as_u64().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(limited_numbers, vec![101, 102]);
+
+    let limited_text = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "suggested",
+        "--limit",
+        "2",
+    ]);
+    assert_eq!(limited_text.status.code(), Some(0));
+    let limited_text = String::from_utf8(limited_text.stdout).unwrap();
+    assert!(
+        limited_text.contains("issues: 6 (shown 2; suggested=4 needs_review=1 skipped=1)"),
+        "{limited_text}"
+    );
 
     let combined = run_cli(&[
         "list",
@@ -1011,6 +1030,9 @@ fn list_supports_category_and_limit_filters() {
     assert_eq!(combined.status.code(), Some(0));
     let combined_json: Value = serde_json::from_slice(&combined.stdout).unwrap();
     assert_eq!(combined_json["shown"], Value::from(1));
+    assert_eq!(combined_json["suggested"], Value::from(4));
+    assert_eq!(combined_json["needs_review"], Value::from(1));
+    assert_eq!(combined_json["skipped"], Value::from(1));
     assert_eq!(combined_json["issues"][0]["number"], Value::from(104));
 
     let invalid_category = run_cli(&[
