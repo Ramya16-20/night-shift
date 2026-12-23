@@ -4063,6 +4063,123 @@ fn history_filters_recent_events_by_time_window() {
 }
 
 #[test]
+fn history_excludes_issue_linked_events_from_recent_list() {
+    let temp = TempDir::new("history-exclude-issue");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let excluded = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-issue",
+        "103",
+        "--limit",
+        "30",
+        "--json",
+    ]);
+    assert_eq!(
+        excluded.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&excluded.stderr)
+    );
+    let excluded_json: Value = serde_json::from_slice(&excluded.stdout).unwrap();
+    // Full-log totals and counts remain unchanged by recent-list exclusions.
+    assert_eq!(excluded_json["total_events"], Value::from(14));
+    assert_eq!(excluded_json["counts"].as_array().unwrap().len(), 4);
+    let events = excluded_json["events"].as_array().unwrap();
+    // Both issue_processed and checkpoint_saved events for #103 are omitted.
+    assert_eq!(events.len(), 12, "{excluded_json}");
+    assert!(events
+        .iter()
+        .all(|entry| !entry["summary"].as_str().unwrap().contains("#103")));
+
+    // Exclusion wins over inclusion for the same issue.
+    let both = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--issue",
+        "103",
+        "--exclude-issue",
+        "103",
+        "--json",
+    ]);
+    assert_eq!(both.status.code(), Some(0));
+    let both_json: Value = serde_json::from_slice(&both.stdout).unwrap();
+    assert_eq!(both_json["events"], serde_json::json!([]));
+
+    // Limit applies after exclusions; unrelated exclusions leave all events visible.
+    let limited = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-issue",
+        "103",
+        "--limit",
+        "3",
+        "--json",
+    ]);
+    assert_eq!(limited.status.code(), Some(0));
+    let limited_json: Value = serde_json::from_slice(&limited.stdout).unwrap();
+    let limited_events = limited_json["events"].as_array().unwrap();
+    assert_eq!(limited_events.len(), 3);
+    assert!(limited_events
+        .iter()
+        .all(|entry| !entry["summary"].as_str().unwrap().contains("#103")));
+
+    let unrelated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-issue",
+        "999",
+        "--limit",
+        "30",
+        "--json",
+    ]);
+    assert_eq!(unrelated.status.code(), Some(0));
+    let unrelated_json: Value = serde_json::from_slice(&unrelated.stdout).unwrap();
+    assert_eq!(unrelated_json["events"].as_array().unwrap().len(), 14);
+
+    // The gate still inspects the full log even when the issue's events are excluded.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-issue",
+        "103",
+        "--fail-on-event",
+        "issue_processed",
+        "--limit",
+        "30",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 14"), "{gated_text}");
+    assert!(gated_text.contains("recent (12):"), "{gated_text}");
+
+    let invalid = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-issue",
+        "0",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+
+    assert_eq!(
+        fs::read(state_dir.join(LOG_FILE)).unwrap(),
+        log_before,
+        "history must not modify the log"
+    );
+}
+
+#[test]
 fn history_excludes_event_types_from_recent_list() {
     let temp = TempDir::new("history-exclude");
     let state_dir = temp.path.join("state");

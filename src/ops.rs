@@ -1540,6 +1540,10 @@ pub fn run_history(args: &HistoryArgs) -> Result<HistoryRun, String> {
                 .is_none_or(|issue| history_event_issue(event) == Some(issue))
         })
         .filter(|event| {
+            args.exclude_issue
+                .is_none_or(|issue| history_event_issue(event) != Some(issue))
+        })
+        .filter(|event| {
             args.cycle
                 .is_none_or(|cycle| history_event_cycle(event) == Some(cycle))
         })
