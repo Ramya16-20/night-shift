@@ -41,6 +41,8 @@ pub enum Command {
     Diff(DiffArgs),
     /// Print the validated effective configuration (TOML by default, JSON with `--json`).
     Config(ConfigArgs),
+    /// Verify saved checkpoint state integrity, stored hashes, and basis chain offline.
+    VerifyState(VerifyStateArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
@@ -197,6 +199,18 @@ pub struct ConfigArgs {
     pub config: Option<PathBuf>,
 
     /// Print the effective configuration as pretty-printed JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Options for the `verify-state` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct VerifyStateArgs {
+    /// Directory containing durable checkpoint state (`state.json`).
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
+    pub state_dir: PathBuf,
+
+    /// Print the verification report as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,
 }

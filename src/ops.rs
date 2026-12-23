@@ -1,4 +1,4 @@
-//! Operator commands: `init`, `report`, `list`, `stats`, `diff`, `config`, `doctor`, `explain`, and `completions`.
+//! Operator commands: `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, `doctor`, `explain`, and `completions`.
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::{
     CategoryFilter, ChangeFilter, Cli, CompletionsArgs, ConfigArgs, DecisionFilter, DiffArgs,
-    DoctorArgs, ExplainArgs, InitArgs, ListArgs, ReportArgs, StatsArgs,
+    DoctorArgs, ExplainArgs, InitArgs, ListArgs, ReportArgs, StatsArgs, VerifyStateArgs,
 };
 use crate::config::Config;
 use crate::error::{ReportError, StateError};
@@ -24,8 +24,9 @@ use crate::report::{
     WrittenReports,
 };
 use crate::state::{
-    display_source_label, fixture_source_fingerprint, github_source_fingerprint_with_base,
-    IssueRecord, StateSnapshot, StateStore, VerifiedOutcome, STATE_SCHEMA_VERSION,
+    compute_basis_hash, compute_content_hash, display_source_label, fixture_source_fingerprint,
+    github_source_fingerprint_with_base, IssueRecord, StateSnapshot, StateStore, VerifiedOutcome,
+    STATE_SCHEMA_VERSION,
 };
 use crate::verify::{Status, VerifiedIssue};
 use crate::BIN_NAME;
@@ -1031,6 +1032,173 @@ pub fn run_config(args: &ConfigArgs) -> Result<String, String> {
         toml::to_string_pretty(&config)
             .map_err(|err| format!("failed to serialize configuration TOML: {err}"))
     }
+}
+
+/// One integrity error found by `night-shift verify-state`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VerifyStateError {
+    /// Issue number associated with the error, when applicable.
+    pub number: Option<u64>,
+    /// Stable error code (`number_mismatch`, `payload_number_mismatch`, `content_hash_mismatch`, `basis_hash_mismatch`).
+    pub code: &'static str,
+    /// Human-readable description of the integrity mismatch.
+    pub message: String,
+}
+
+/// Output payload for `night-shift verify-state` (text and `--json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VerifyStateOutput {
+    /// Path to the inspected `state.json`.
+    pub state_path: String,
+    /// Reconstructed source label from the stored fingerprint.
+    pub source: String,
+    /// Stored schema version.
+    pub schema_version: u32,
+    /// Whether every integrity check passed.
+    pub valid: bool,
+    /// Number of issue records inspected.
+    pub checked: usize,
+    /// Number of legacy records lacking stored issue payloads whose content hash could not be recomputed.
+    pub without_payload: usize,
+    /// Number of integrity errors found.
+    pub error_count: usize,
+    /// Integrity errors in ascending issue-number order.
+    pub errors: Vec<VerifyStateError>,
+}
+
+/// Result of `night-shift verify-state`, including whether integrity checks passed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyStateRun {
+    /// Rendered text or JSON report.
+    pub output: String,
+    /// Whether every integrity check passed.
+    pub valid: bool,
+}
+
+/// Execute `night-shift verify-state` to validate stored hashes and basis chain offline.
+pub fn run_verify_state(args: &VerifyStateArgs) -> Result<VerifyStateRun, String> {
+    let store = StateStore::new(&args.state_dir);
+    let state_path = store.state_path();
+    let snapshot = store
+        .load_raw_if_exists()
+        .map_err(|err| err.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "no state found at {}; run triage first",
+                state_path.display()
+            )
+        })?;
+
+    if snapshot.schema_version != STATE_SCHEMA_VERSION {
+        return Err(StateError::IncompatibleSchemaVersion {
+            path: state_path,
+            found: snapshot.schema_version,
+            expected: STATE_SCHEMA_VERSION,
+        }
+        .to_string());
+    }
+
+    let mut errors = Vec::new();
+    let mut without_payload = 0usize;
+    let mut earlier_hashes: Vec<(u64, String)> = Vec::with_capacity(snapshot.issues.len());
+
+    for (&number, record) in &snapshot.issues {
+        if record.number != number {
+            errors.push(VerifyStateError {
+                number: Some(number),
+                code: "number_mismatch",
+                message: format!("record.number is {} but map key is {number}", record.number),
+            });
+        }
+
+        match &record.issue {
+            Some(issue) => {
+                if issue.number != number {
+                    errors.push(VerifyStateError {
+                        number: Some(number),
+                        code: "payload_number_mismatch",
+                        message: format!(
+                            "stored issue.number is {} but map key is {number}",
+                            issue.number
+                        ),
+                    });
+                }
+                let expected_content_hash = compute_content_hash(issue);
+                if expected_content_hash != record.content_hash {
+                    errors.push(VerifyStateError {
+                        number: Some(number),
+                        code: "content_hash_mismatch",
+                        message: format!(
+                            "stored content_hash {} does not match recomputed {}",
+                            record.content_hash, expected_content_hash
+                        ),
+                    });
+                }
+            }
+            None => {
+                without_payload += 1;
+            }
+        }
+
+        let expected_basis_hash = compute_basis_hash(&earlier_hashes);
+        if expected_basis_hash != record.basis_hash {
+            errors.push(VerifyStateError {
+                number: Some(number),
+                code: "basis_hash_mismatch",
+                message: format!(
+                    "stored basis_hash {} does not match recomputed {}",
+                    record.basis_hash, expected_basis_hash
+                ),
+            });
+        }
+        earlier_hashes.push((number, record.content_hash.clone()));
+    }
+
+    let valid = errors.is_empty();
+    let output = VerifyStateOutput {
+        state_path: state_path.display().to_string(),
+        source: display_source_label(&snapshot.source),
+        schema_version: snapshot.schema_version,
+        valid,
+        checked: snapshot.issues.len(),
+        without_payload,
+        error_count: errors.len(),
+        errors,
+    };
+    let rendered = if args.json {
+        let mut json = serde_json::to_string_pretty(&output)
+            .map_err(|err| format!("failed to serialize verify-state JSON: {err}"))?;
+        json.push('\n');
+        json
+    } else {
+        render_verify_state_text(&output)
+    };
+    Ok(VerifyStateRun {
+        output: rendered,
+        valid,
+    })
+}
+
+fn render_verify_state_text(output: &VerifyStateOutput) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "state: {}", output.state_path);
+    let _ = writeln!(out, "source: {}", output.source);
+    let _ = writeln!(out, "schema_version: {}", output.schema_version);
+    let _ = writeln!(out, "valid: {}", output.valid);
+    let _ = writeln!(out, "checked: {}", output.checked);
+    let _ = writeln!(out, "without_payload: {}", output.without_payload);
+    let _ = writeln!(out, "errors: {}", output.error_count);
+    for error in &output.errors {
+        match error.number {
+            Some(number) => {
+                let _ = writeln!(out, "  #{number} {}: {}", error.code, error.message);
+            }
+            None => {
+                let _ = writeln!(out, "  {}: {}", error.code, error.message);
+            }
+        }
+    }
+    out
 }
 
 /// Execute `night-shift doctor`, remaining offline unless `args.online` is set.
