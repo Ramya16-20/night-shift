@@ -581,6 +581,10 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
         }),
     }
 
+    if args.reverse {
+        entries.reverse();
+    }
+
     if let Some(limit) = args.limit {
         entries.truncate(limit);
     }

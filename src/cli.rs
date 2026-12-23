@@ -201,6 +201,10 @@ pub struct ListArgs {
     #[arg(long, value_enum, value_name = "ORDER", default_value_t = ListSort::Number)]
     pub sort: ListSort,
 
+    /// Reverse the sorted row order before applying `--limit`.
+    #[arg(long)]
+    pub reverse: bool,
+
     /// Print the issue list as pretty-printed JSON.
     #[arg(long, conflicts_with = "csv")]
     pub json: bool,
@@ -858,6 +862,7 @@ mod tests {
             "3",
             "--sort",
             "confidence",
+            "--reverse",
             "--csv",
         ])
         .expect("valid list args");
@@ -882,6 +887,7 @@ mod tests {
         assert_eq!(args.min_duplicates, Some(2));
         assert_eq!(args.max_duplicates, Some(3));
         assert_eq!(args.sort, ListSort::Confidence);
+        assert!(args.reverse);
 
         let by_decision = Cli::try_parse_from(["night-shift", "list", "--sort", "decision"])
             .expect("valid decision sort");
@@ -922,6 +928,7 @@ mod tests {
             panic!("expected list command");
         };
         assert_eq!(default_args.sort, ListSort::Number);
+        assert!(!default_args.reverse);
         assert_eq!(default_args.search, None);
         assert_eq!(default_args.label, None);
         assert_eq!(default_args.limit, None);
