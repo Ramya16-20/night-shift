@@ -49,7 +49,7 @@ use crate::intake::FetchRequest;
 use crate::intake::IssueSource;
 use crate::llm::ConfiguredClassifier;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
-use crate::ops::{run_completions, run_doctor, run_explain, run_init};
+use crate::ops::{run_completions, run_doctor, run_explain, run_init, run_report};
 use crate::pipeline::{
     run_pipeline_with_policy_parallel, run_watch_with_policy_parallel, stage_intake,
     PipelineConfig, PipelineOutcome, PipelinePolicy, WatchConfig, WatchOutcome,
@@ -202,6 +202,27 @@ where
         Some(Command::Init(init_args)) => match run_init(&init_args) {
             Ok(message) => {
                 println!("{message}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::from(1)
+            }
+        },
+        Some(Command::Report(report_args)) => match run_report(&report_args) {
+            Ok(run) => {
+                let mut summary = format!(
+                    "regenerated report from '{}' (source: {})\nissues={} suggested={} needs_review={} skipped={} duplicate_suggestions={}",
+                    run.state_path.display(),
+                    run.report.source,
+                    run.report.summary.issues_fetched,
+                    run.report.summary.suggested,
+                    run.report.summary.needs_review,
+                    run.report.summary.skipped,
+                    run.report.summary.duplicate_suggestions,
+                );
+                append_written_report_lines(&mut summary, &run.written);
+                println!("{summary}");
                 ExitCode::SUCCESS
             }
             Err(err) => {

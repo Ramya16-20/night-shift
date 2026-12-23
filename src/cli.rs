@@ -31,6 +31,8 @@ pub enum Command {
     Triage(TriageArgs),
     /// Write a starter `night-shift.toml` configuration template.
     Init(InitArgs),
+    /// Regenerate morning reports from saved checkpoint state without refetching.
+    Report(ReportArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
@@ -49,6 +51,26 @@ pub struct InitArgs {
     /// Overwrite an existing configuration file.
     #[arg(long)]
     pub force: bool,
+}
+
+/// Options for the `report` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct ReportArgs {
+    /// Path to a TOML configuration file (auto-loads `night-shift.toml` if present).
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+
+    /// Directory containing durable checkpoint state (`state.json`).
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
+    pub state_dir: PathBuf,
+
+    /// Directory for regenerated report files.
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_OUT_DIR)]
+    pub out: PathBuf,
+
+    /// Report format(s): markdown, json, csv, html (comma-separated or repeated).
+    #[arg(long = "format", value_name = "FORMAT", value_delimiter = ',')]
+    pub format: Option<Vec<String>>,
 }
 
 /// Options for the `doctor` subcommand.
