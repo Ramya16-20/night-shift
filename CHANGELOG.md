@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### CI/Release
 
+- Verified GitHub Actions CI on `main` (run [`51286604885`](https://github.com/Ramya16-20/night-shift/actions/runs/51286604885), commit `59ebacd`, 2026-12-23): `check` (fmt, clippy, rustdoc, test), `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (Rust `1.88.0`), `coverage` (`cargo-llvm-cov`), and `deny` (`cargo-deny`) all completed successfully for the 197-test operator-expansion tree.
 - Verified post-release GitHub Actions CI on `main` (run [`51270735517`](https://github.com/Ramya16-20/night-shift/actions/runs/51270735517), commit `1e8d1fc`, 2026-12-23): `check` (fmt, clippy, rustdoc, test), `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (Rust `1.88.0`), `coverage` (`cargo-llvm-cov`), and `deny` (`cargo-deny`) all completed successfully for the 176-test tree.
 - Verified GitHub Actions CI on `main` (run `51258410971`, 2026-12-23): `check`, `test-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`), `msrv` (Rust `1.88.0`), `coverage` (`cargo-llvm-cov`), and `deny` (`cargo-deny`) all passed.
 - Triggered and verified the tag-triggered release workflow for `v0.2.0` (run `51257709373`, 2026-12-23): published the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) with Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64` archives plus matching `SHA256SUMS-*.txt` files.
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Refreshed test counts (**197** tests: 81 unit, 30 ops integration), captured operator command smoke evidence (`stats`, `stats --fail-if-needs-review`, `list` filters/CSV, `config`, `verify-state`, `history`, `report --check`, `diff`, `diff --fail-on-change`), and remote CI run `51286604885` across `README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `docs/ARCHITECTURE.md`, `docs/CI_CD.md`, `PLAN.md`, and `CHANGELOG.md`; preserved earlier 0.2.0/0.1.0 historical evidence captures.
 - Refreshed test counts and post-release documentation for the unreleased `init`/`report`/`list` commands, operations runbook, and verification scripts (`README.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md` unreleased section, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION.md`, `docs/OPERATIONS.md`, `docs/CI_CD.md`, `PLAN.md`); clarified that `report` rebuilds the `Source` label from the canonical fingerprint (relative fixture paths normalize to absolute paths).
 - Updated `README.md`, `docs/CI_CD.md`, `docs/QUALITY.md`, `docs/EVIDENCE.md`, `PLAN.md`, and `CONTRIBUTING.md` with verified remote CI, `v0.2.0` release, MSRV `1.88.0`, `cargo-deny`, and coverage results.
 
