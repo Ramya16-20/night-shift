@@ -20,7 +20,8 @@ use crate::error::{ReportError, StateError};
 use crate::intake::github::{fetch_rate_limit, parse_repo, HttpTransport, UreqTransport};
 use crate::model::{Category, Classification, DuplicateSuggestion, Evidence, Issue};
 use crate::report::{
-    parse_report_formats, write_reports_with_formats, MorningReport, WrittenReports,
+    parse_report_formats, sanitize_csv_cell, write_reports_with_formats, MorningReport,
+    WrittenReports,
 };
 use crate::state::{
     display_source_label, fixture_source_fingerprint, github_source_fingerprint_with_base,
@@ -385,9 +386,48 @@ pub fn run_list(args: &ListArgs) -> Result<String, String> {
             .map_err(|err| format!("failed to serialize issue list JSON: {err}"))?;
         json.push('\n');
         Ok(json)
+    } else if args.csv {
+        render_list_csv(&output)
     } else {
         Ok(render_list_text(&output))
     }
+}
+
+/// CSV header emitted by `night-shift list --csv`.
+pub const LIST_CSV_HEADERS: [&str; 6] = [
+    "number",
+    "decision",
+    "category",
+    "confidence",
+    "duplicate_count",
+    "title",
+];
+
+fn render_list_csv(output: &ListOutput) -> Result<String, String> {
+    let mut writer = csv::WriterBuilder::new()
+        .terminator(csv::Terminator::Any(b'\n'))
+        .from_writer(Vec::new());
+    writer
+        .write_record(LIST_CSV_HEADERS)
+        .map_err(|err| format!("failed to serialize issue list CSV: {err}"))?;
+    for entry in &output.issues {
+        let confidence = format!("{:.2}", entry.confidence);
+        let title = entry.title.as_deref().unwrap_or("");
+        writer
+            .write_record([
+                entry.number.to_string(),
+                entry.decision.to_string(),
+                entry.category.to_string(),
+                sanitize_csv_cell(&confidence),
+                entry.duplicate_count.to_string(),
+                sanitize_csv_cell(title),
+            ])
+            .map_err(|err| format!("failed to serialize issue list CSV: {err}"))?;
+    }
+    let bytes = writer
+        .into_inner()
+        .map_err(|err| format!("failed to serialize issue list CSV: {err}"))?;
+    String::from_utf8(bytes).map_err(|err| format!("issue list CSV was not valid UTF-8: {err}"))
 }
 
 fn render_list_text(output: &ListOutput) -> String {
