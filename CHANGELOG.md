@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added `night-shift init [--output <PATH>] [--force]` to write the bundled `night-shift.example.toml` template to a starter configuration file (creates missing parent directories; refuses to overwrite existing files without `--force`), with integration tests for default/custom paths, overwrite protection, and `doctor` validation.
 - Added `night-shift report [--config <PATH>] [--state-dir <DIR>] [--out <DIR>] [--format <FORMAT>]` to regenerate deterministic morning reports from saved `state.json` without fetching, reclassifying, or modifying state/logs; validates schema compatibility and stored issue payloads, supports `[report].formats`/`--format` precedence, and reconstructs human-readable fixture/GitHub source labels from canonical fingerprints (`display_source_label`).
+- Added `night-shift list [--state-dir <DIR>] [--decision suggested|needs_review|skipped] [--json]` to inspect stored triage decisions sorted by issue number, with full-snapshot decision counts, JSON output, control-character-safe inline titles, and graceful handling of legacy records without stored issue payloads.
 
 ### CI/Release
 
