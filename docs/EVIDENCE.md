@@ -1,5 +1,10 @@
 # Verification and Demo Evidence
 
+> **Historical capture (2026-12-22):** This log captures the Issue 07 baseline
+> (`82` tests) prior to PRs #11-#15. The current repository state passes `144`
+> local tests; see [`../README.md`](../README.md) and
+> [`PERFORMANCE.md`](PERFORMANCE.md) for current totals and benchmarks.
+
 Captured on **2026-12-22** on Windows (PowerShell 5.1) for `night-shift 0.1.0`
 using `rustc 1.100.1 (20ddd0171 2026-11-25)` and `cargo 1.100.1 (3acc79c0c 2026-11-05)`.
 

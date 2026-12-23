@@ -1,5 +1,13 @@
 # Quality Checks and Limitations
 
+> **Historical snapshot (2026-12-22):** This document records the Issue 07
+> baseline (`82` tests, pre-PRs #11-#15). Since then, `Cargo.toml` declares
+> `rust-version = "1.85"` (MSRV toolchain not yet verified locally), optional
+> LLM classification (`classifier.mode = "hybrid" | "llm"`) was added off by
+> default, and the local suite grew to `144` tests. See
+> [`../README.md`](../README.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for
+> current status.
+
 This document records the quality checks actually executed locally for
 `night-shift` `0.1.0`, the checks that are **not** available in this
 environment, and known project limitations.

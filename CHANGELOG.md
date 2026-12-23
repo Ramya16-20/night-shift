@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deterministic config fingerprint appended to `state.json` `pipeline_version` for non-default triage settings so incompatible checkpoints fail cleanly with exit code `1`.
 - Configurable GitHub `api_base` (with origin-restricted `Authorization` header and `RedirectAuthHeaders::Never`) and `token_env` environment variable name.
 
+### Documentation
+
+- Rewrote `README.md` as a polished project landing page with CI/license/Rust badges, Mermaid architecture diagram, complete CLI and config reference, output table, fixture report excerpt, reliability/safety summary, benchmark table, optional LLM overview, 144-test breakdown, limitations, and roadmap.
+- Added `docs/ARCHITECTURE.md` covering goals/non-goals, module map, pipeline stage contracts and invariants, `state.json`/`log.jsonl` checkpoint design, `--jobs` concurrency, optional LLM architecture and security boundaries, report injection safety, and test strategy map.
+- Added Architecture Decision Records (`docs/adr/0001` through `0006`) and index (`docs/adr/README.md`).
+- Added historical-capture cross-link notes to `docs/DEMOS.md`, `docs/EVIDENCE.md`, and `docs/QUALITY.md`.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added
