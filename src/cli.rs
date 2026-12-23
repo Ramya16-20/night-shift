@@ -35,6 +35,8 @@ pub enum Command {
     Report(ReportArgs),
     /// List stored triage decisions from checkpoint state.
     List(ListArgs),
+    /// Show aggregate decision, category, evidence, and duplicate counts from saved state.
+    Stats(StatsArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
@@ -101,6 +103,18 @@ pub struct ListArgs {
     pub decision: Option<DecisionFilter>,
 
     /// Print the issue list as pretty-printed JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Options for the `stats` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct StatsArgs {
+    /// Directory containing durable checkpoint state (`state.json`).
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_STATE_DIR)]
+    pub state_dir: PathBuf,
+
+    /// Print aggregate statistics as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,
 }

@@ -49,7 +49,9 @@ use crate::intake::FetchRequest;
 use crate::intake::IssueSource;
 use crate::llm::ConfiguredClassifier;
 use crate::model::{Category, Classification, DuplicateSuggestion, Issue};
-use crate::ops::{run_completions, run_doctor, run_explain, run_init, run_list, run_report};
+use crate::ops::{
+    run_completions, run_doctor, run_explain, run_init, run_list, run_report, run_stats,
+};
 use crate::pipeline::{
     run_pipeline_with_policy_parallel, run_watch_with_policy_parallel, stage_intake,
     PipelineConfig, PipelineOutcome, PipelinePolicy, WatchConfig, WatchOutcome,
@@ -231,6 +233,16 @@ where
             }
         },
         Some(Command::List(list_args)) => match run_list(&list_args) {
+            Ok(output) => {
+                print!("{output}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::from(1)
+            }
+        },
+        Some(Command::Stats(stats_args)) => match run_stats(&stats_args) {
             Ok(output) => {
                 print!("{output}");
                 ExitCode::SUCCESS
