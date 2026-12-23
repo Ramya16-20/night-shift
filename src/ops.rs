@@ -771,7 +771,8 @@ pub fn run_stats(args: &StatsArgs) -> Result<StatsRun, String> {
     }
 
     let gate_failed = (args.fail_if_needs_review && output.needs_review > 0)
-        || (args.fail_if_empty && output.total_issues == 0);
+        || (args.fail_if_empty && output.total_issues == 0)
+        || (args.fail_if_missing_evidence && output.without_evidence > 0);
     let rendered = if args.json {
         let mut json = serde_json::to_string_pretty(&output)
             .map_err(|err| format!("failed to serialize stats JSON: {err}"))?;
