@@ -232,6 +232,10 @@ pub struct StatsArgs {
     /// Exit with code 3 after printing output when any issue has no evidence citations.
     #[arg(long)]
     pub fail_if_missing_evidence: bool,
+
+    /// Exit with code 3 after printing output when any issue has verified duplicate suggestions.
+    #[arg(long)]
+    pub fail_if_duplicates: bool,
 }
 
 /// Change kind filter for `night-shift diff --change`.
@@ -1081,6 +1085,7 @@ mod tests {
             "--fail-if-needs-review",
             "--fail-if-empty",
             "--fail-if-missing-evidence",
+            "--fail-if-duplicates",
         ])
         .expect("valid stats args");
         let Some(Command::Stats(args)) = stats.command else {
@@ -1091,6 +1096,7 @@ mod tests {
         assert!(args.fail_if_needs_review);
         assert!(args.fail_if_empty);
         assert!(args.fail_if_missing_evidence);
+        assert!(args.fail_if_duplicates);
 
         let default_stats =
             Cli::try_parse_from(["night-shift", "stats"]).expect("default stats args");
@@ -1100,6 +1106,7 @@ mod tests {
         assert!(!default_stats_args.fail_if_needs_review);
         assert!(!default_stats_args.fail_if_empty);
         assert!(!default_stats_args.fail_if_missing_evidence);
+        assert!(!default_stats_args.fail_if_duplicates);
 
         let diff = Cli::try_parse_from([
             "night-shift",

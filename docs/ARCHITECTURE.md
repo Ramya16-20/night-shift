@@ -200,7 +200,7 @@ All production code avoids panics on user or network input and propagates typed 
 | `0` | Successful run (`triage`, `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state` when valid, `history`, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status and without `--fail-on-warn` hitting a warning). |
 | `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, `verify-state` integrity errors, missing stored issue payload for `report`, missing `explain` issue, or `doctor` failure. |
 | `2` | CLI misuse caught by `clap` (invalid flags, conflicts, bad duration/cycles/jobs). |
-| `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed), `stats --fail-if-empty` (zero issues), `stats --fail-if-missing-evidence` (issues without evidence citations), `diff --fail-on-change` (snapshot changed), `report --check` (missing or drifted report files), `history --fail-on-event` (matching log event present), or `doctor --fail-on-warn` (any warning check); normal output is still printed first. |
+| `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed), `stats --fail-if-empty` (zero issues), `stats --fail-if-missing-evidence` (issues without evidence citations), `stats --fail-if-duplicates` (issues with verified duplicate suggestions), `diff --fail-on-change` (snapshot changed), `report --check` (missing or drifted report files), `history --fail-on-event` (matching log event present), or `doctor --fail-on-warn` (any warning check); normal output is still printed first. |
 | `75` | Simulated interruption from `--fail-after <N>`. |
 
 ## Report formats and injection safety
@@ -214,7 +214,7 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `222` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `223` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
@@ -226,7 +226,7 @@ The offline test suite runs `222` tests with zero network access (mocked `HttpTr
 | `tests/fixtures.rs` | 4 | `fixtures/issues.json` schema and expected case mix |
 | `tests/intake.rs` | 11 | Fixture filtering, mocked GitHub pagination, PR filter, `304`, rate limits, origin-restricted auth |
 | `tests/llm.rs` | 3 | Mocked LLM classification, `hybrid` vs `llm` fallback, cache hit/invalidation, redaction |
-| `tests/ops.rs` | 48 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting/`--search`/`--label`/`--min-confidence`/`--max-confidence`/`--with-evidence`/`--without-evidence`/`--with-reasons`/`--without-reasons`/`--without-duplicates`/`--min-duplicates`, `stats` aggregates/gates/`--fail-if-missing-evidence`, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event`/`--since`/`--until`/`--search`/`--issue`/`--cycle` filtering/`--fail-on-event` gate, `doctor` (offline & mocked `--online`, `--fail-on-warn` gate), `explain` text/JSON/sanitization, `completions` |
+| `tests/ops.rs` | 49 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting/`--search`/`--label`/`--min-confidence`/`--max-confidence`/`--with-evidence`/`--without-evidence`/`--with-reasons`/`--without-reasons`/`--without-duplicates`/`--min-duplicates`, `stats` aggregates/gates/`--fail-if-missing-evidence`/`--fail-if-duplicates`, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event`/`--since`/`--until`/`--search`/`--issue`/`--cycle` filtering/`--fail-on-event` gate, `doctor` (offline & mocked `--online`, `--fail-on-warn` gate), `explain` text/JSON/sanitization, `completions` |
 | `tests/perf.rs` | 6 | `DuplicateIndex` vs brute-force exactness, incremental sanity, `--jobs 2` byte equality |
 | `tests/properties.rs` | 11 | `proptest` invariants for normalization, weighted-Jaccard similarity/`DuplicateIndex`, hashing, state round-trips, CSV/HTML safety |
 | `tests/snapshots.rs` | 5 | `insta` snapshots for fixture Markdown, JSON, CSV, HTML reports and classification/duplicate summaries |
