@@ -336,6 +336,10 @@ pub struct HistoryArgs {
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub event: Vec<HistoryEventFilter>,
 
+    /// Exclude these event types from the recent list (comma-separated or repeated).
+    #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
+    pub exclude_event: Vec<HistoryEventFilter>,
+
     /// Exit with code 3 after printing output when any of these event types occurs anywhere in the log (comma-separated or repeated).
     #[arg(long, value_enum, value_name = "EVENT", value_delimiter = ',')]
     pub fail_on_event: Vec<HistoryEventFilter>,
@@ -999,6 +1003,8 @@ mod tests {
             "run_started,run_completed",
             "--event",
             "rate_limited",
+            "--exclude-event",
+            "checkpoint_saved,issue_processed",
             "--fail-on-event",
             "run_interrupted",
             "--fail-on-event",
@@ -1025,6 +1031,13 @@ mod tests {
             ]
         );
         assert_eq!(
+            args.exclude_event,
+            vec![
+                HistoryEventFilter::CheckpointSaved,
+                HistoryEventFilter::IssueProcessed
+            ]
+        );
+        assert_eq!(
             args.fail_on_event,
             vec![
                 HistoryEventFilter::RunInterrupted,
@@ -1045,9 +1058,10 @@ mod tests {
         assert_eq!(default_args.issue, None);
         assert_eq!(default_args.cycle, None);
         assert!(default_args.event.is_empty());
+        assert!(default_args.exclude_event.is_empty());
         assert!(default_args.fail_on_event.is_empty());
 
-        for flag in ["--event", "--fail-on-event"] {
+        for flag in ["--event", "--exclude-event", "--fail-on-event"] {
             assert!(
                 Cli::try_parse_from(["night-shift", "history", flag, "not_an_event"]).is_err(),
                 "expected invalid {flag} value to fail"

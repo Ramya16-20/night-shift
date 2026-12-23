@@ -3671,6 +3671,180 @@ fn history_filters_recent_events_by_time_window() {
 }
 
 #[test]
+fn history_excludes_event_types_from_recent_list() {
+    let temp = TempDir::new("history-exclude");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let log_before = fs::read(state_dir.join(LOG_FILE)).unwrap();
+
+    let excluded = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-event",
+        "checkpoint_saved",
+        "--limit",
+        "30",
+        "--json",
+    ]);
+    assert_eq!(
+        excluded.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&excluded.stderr)
+    );
+    let excluded_json: Value = serde_json::from_slice(&excluded.stdout).unwrap();
+    // Full-log totals and counts remain unchanged by recent-list exclusions.
+    assert_eq!(excluded_json["total_events"], Value::from(14));
+    assert_eq!(excluded_json["counts"].as_array().unwrap().len(), 4);
+    let events = excluded_json["events"].as_array().unwrap();
+    assert_eq!(events.len(), 8, "{excluded_json}");
+    assert!(events
+        .iter()
+        .all(|entry| entry["event"] != "checkpoint_saved"));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|entry| entry["event"] == "issue_processed")
+            .count(),
+        6
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|entry| entry["event"] == "run_completed")
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|entry| entry["event"] == "run_started")
+            .count(),
+        1
+    );
+
+    // Comma-separated and repeated exclusions both work.
+    let multiple = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-event",
+        "checkpoint_saved,issue_processed",
+        "--json",
+    ]);
+    assert_eq!(multiple.status.code(), Some(0));
+    let multiple_json: Value = serde_json::from_slice(&multiple.stdout).unwrap();
+    let names: Vec<&str> = multiple_json["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["run_completed", "run_started"]);
+
+    let repeated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-event",
+        "checkpoint_saved",
+        "--exclude-event",
+        "issue_processed",
+        "--json",
+    ]);
+    assert_eq!(repeated.status.code(), Some(0));
+    let repeated_json: Value = serde_json::from_slice(&repeated.stdout).unwrap();
+    assert_eq!(repeated_json["events"], multiple_json["events"]);
+
+    // Exclusion wins over inclusion, and --limit applies after exclusions.
+    let combined = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "issue_processed,checkpoint_saved",
+        "--exclude-event",
+        "checkpoint_saved",
+        "--limit",
+        "3",
+        "--json",
+    ]);
+    assert_eq!(combined.status.code(), Some(0));
+    let combined_json: Value = serde_json::from_slice(&combined.stdout).unwrap();
+    let combined_events = combined_json["events"].as_array().unwrap();
+    assert_eq!(combined_events.len(), 3);
+    assert!(combined_events
+        .iter()
+        .all(|entry| entry["event"] == "issue_processed"));
+
+    let limited = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-event",
+        "checkpoint_saved",
+        "--limit",
+        "3",
+        "--json",
+    ]);
+    assert_eq!(limited.status.code(), Some(0));
+    let limited_json: Value = serde_json::from_slice(&limited.stdout).unwrap();
+    let limited_events = limited_json["events"].as_array().unwrap();
+    assert_eq!(limited_events.len(), 3);
+    assert!(limited_events
+        .iter()
+        .all(|entry| entry["event"] != "checkpoint_saved"));
+
+    let none_excluded = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-event",
+        "rate_limited",
+        "--limit",
+        "30",
+        "--json",
+    ]);
+    assert_eq!(none_excluded.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none_excluded.stdout).unwrap();
+    assert_eq!(none_json["events"].as_array().unwrap().len(), 14);
+
+    // The gate still inspects the full log even when the excluded type is gated.
+    let gated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-event",
+        "run_completed",
+        "--fail-on-event",
+        "run_completed",
+    ]);
+    assert_eq!(gated.status.code(), Some(3));
+    let gated_text = String::from_utf8(gated.stdout).unwrap();
+    assert!(gated_text.contains("total_events: 14"), "{gated_text}");
+    let recent_section = gated_text.split("recent (13):").nth(1).unwrap();
+    assert!(!recent_section.contains("run_completed"), "{gated_text}");
+
+    let invalid = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--exclude-event",
+        "not_an_event",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+
+    assert_eq!(
+        fs::read(state_dir.join(LOG_FILE)).unwrap(),
+        log_before,
+        "history must not modify the log"
+    );
+}
+
+#[test]
 fn history_fail_on_event_gate_checks_full_log_with_exit_three() {
     let temp = TempDir::new("history-gate");
     let state_dir = temp.path.join("state");
