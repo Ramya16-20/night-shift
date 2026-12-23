@@ -1832,6 +1832,90 @@ fn list_filters_by_evidence_presence() {
 }
 
 #[test]
+fn list_reverses_sorted_rows_before_limit() {
+    let temp = TempDir::new("list-reverse");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    let reversed = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--reverse",
+        "--json",
+    ]);
+    assert_eq!(
+        reversed.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&reversed.stderr)
+    );
+    let reversed_json: Value = serde_json::from_slice(&reversed.stdout).unwrap();
+    assert_eq!(reversed_json["total_issues"], Value::from(6));
+    let numbers = reversed_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers, vec![106, 105, 104, 103, 102, 101]);
+
+    // Reversal applies after sorting and before --limit.
+    let decision_reversed = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--sort",
+        "decision",
+        "--reverse",
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(decision_reversed.status.code(), Some(0));
+    let decision_json: Value = serde_json::from_slice(&decision_reversed.stdout).unwrap();
+    assert_eq!(decision_json["shown"], Value::from(2));
+    let decision_numbers = decision_json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["number"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(decision_numbers, vec![106, 104]);
+
+    // Reversal applies to CSV output and combines with filters.
+    let csv = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "suggested",
+        "--reverse",
+        "--csv",
+    ]);
+    assert_eq!(csv.status.code(), Some(0));
+    let csv_text = String::from_utf8(csv.stdout).unwrap();
+    let lines: Vec<&str> = csv_text.lines().collect();
+    assert_eq!(lines.len(), 5, "{csv_text}");
+    assert!(lines[1].starts_with("104,suggested,"), "{csv_text}");
+    assert!(lines[4].starts_with("101,suggested,"), "{csv_text}");
+
+    // Reversal keeps full-snapshot counts and does not touch state.
+    let default = run_cli(&["list", "--state-dir", state_dir.to_str().unwrap(), "--json"]);
+    assert_eq!(default.status.code(), Some(0));
+    let default_json: Value = serde_json::from_slice(&default.stdout).unwrap();
+    assert_eq!(default_json["suggested"], Value::from(4));
+    assert_eq!(reversed_json["suggested"], Value::from(4));
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "list must not modify state"
+    );
+}
+
+#[test]
 fn list_filters_by_reason_count_bounds() {
     let temp = TempDir::new("list-reasons-bounds");
     let state_dir = temp.path.join("state");

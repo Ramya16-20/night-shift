@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#72)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#73)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#72 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#73 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **228 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **229 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 54 | 0 | 0 |
+| `tests/ops.rs` | 55 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **228** | **0** | **0** |
+| **Total** | **229** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -511,6 +511,16 @@ issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
 source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
 issues: 6 (shown 1; suggested=4 needs_review=1 skipped=1)
 #105   needs_review unknown       0.17  dup=0  It broke again
+```
+
+`list --state-dir $tmp\state --sort decision --reverse --limit 3` (exit `0`; sorted then reversed before limiting, full-snapshot counts intact):
+
+```text
+source: fixture C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json
+issues: 6 (shown 3; suggested=4 needs_review=1 skipped=1)
+#106   skipped      performance   0.78  dup=0  Triage run takes several minutes on large repositories
+#104   suggested    documentation 0.79  dup=0  README quickstart has the wrong binary name
+#103   suggested    enhancement   0.84  dup=0  Add CSV export for the morning report
 ```
 
 `config` (exit `0`; default configuration shown as TOML, never touching state/logs):
