@@ -1,347 +1,370 @@
 # Night Shift Triage
 
-Overnight triage for new GitHub issues: classify incoming issues, suggest
-possible duplicates, and produce a morning report. Night Shift runs in
-read-only dry-run mode so a human reviews every suggested change.
+Overnight read-only GitHub issue triage CLI that classifies issues, suggests duplicates, verifies verbatim evidence, and produces deterministic morning reports for human review.
 
-## Current status
+[![CI](https://github.com/Ramya16-20/night-shift/actions/workflows/ci.yml/badge.svg)](https://github.com/Ramya16-20/night-shift/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.85-orange.svg)](Cargo.toml)
 
-Issues 01-04 are complete. The native Rust parts of issue 05, the watch harness,
-tests, and demos for issue 06, and local quality checks, CI workflow, and
-documentation for issue 07 are complete:
+> **Status note:** Local checks pass (`144` tests on `rustc 1.100.1`). Remote GitHub Actions execution for [`.github/workflows/ci.yml`](.github/workflows/ci.yml) is pending, and while `Cargo.toml` declares `rust-version = "1.85"`, the MSRV 1.85 toolchain has not yet been verified locally.
 
-- Rust CLI built with `clap` (`--help`, `--version`, and `triage`)
-- `#![forbid(unsafe_code)]` enforced in both crate roots and `Cargo.toml`
-- Read-only issue intake from bundled offline fixtures (`fixtures/issues.json`)
-  and the GitHub REST API (`ureq` v3, pagination, PR filtering, `since`
-  filtering, `ETag`/`304`, rate-limit errors, optional `GITHUB_TOKEN` sent only
-  to `https://api.github.com`)
-- Deterministic offline normalization, rule-based classification
-  (`RuleClassifier`, confidence `< 1.0`, verbatim evidence citations), and
-  weighted-Jaccard duplicate suggestions comparing only against strictly earlier
-  issues
-- Verification and routing (`src/verify.rs`) validating verbatim evidence, score
-  bounds, policy thresholds, duplicate candidates, and closed-issue skipping
-- Deterministic morning report generation (`report.md`, `report.json`) with no
-  timestamps or random values
-- Native Rust durable checkpoints (`state.json`, atomic temp-file + `sync_all` +
-  rename), append-only run log (`log.jsonl`), explicit pipeline stages,
-  restart/resume without duplicate work, idempotent replay, and demo/test
-  `--fail-after` fault injection (exit code `75`)
-- Watch mode (`--watch`, `--interval`, `--duration`, `--cycles`) with cursor/ETag
-  reuse, bounded rate-limit retry/backoff, and cycle logging
-- Offline test suite (`82 passed; 0 failed; 0 ignored`) using a fake HTTP
-  transport and fake clock/sleeper
-- Local quality baseline (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo doc --no-deps` with `-D warnings`, `cargo test`) and GitHub Actions
-  workflow (`.github/workflows/ci.yml`)
-- Documentation and captured demo/check evidence in [`docs/DEMOS.md`](docs/DEMOS.md),
-  [`docs/QUALITY.md`](docs/QUALITY.md), and [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
-- Live read-only GitHub smoke check against `octocat/Hello-World` (3 issues
-  fetched without a token, exit `0`; recorded in [`docs/EVIDENCE.md`](docs/EVIDENCE.md))
+## Why Night Shift
 
-Still **pending** (not available or not executed in this environment):
+- **Safe by design**: strictly read-only with no GitHub write code anywhere in the repository; every suggestion requires human approval.
+- **Evidence-first**: every automatic label or duplicate suggestion must cite exact verbatim substrings from the source issue(s).
+- **Deterministic & resumable**: byte-identical reports across clean, interrupted/resumed, and replayed runs, backed by atomic checkpoints and content/basis hashing.
+- **Offline-ready**: works out of the box on local JSON fixtures with zero credentials or network access.
+- **Built for operators**: validated TOML config, `doctor` diagnostics, `explain` audit trails, shell completions, and flexible report formats (`markdown`, `json`, `csv`, `html`).
 
-- External **Omega SDK adapter** and **Tirion build** integration (see [`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md))
-- Real **six-hour wall-clock** watch run log
-- **SonarQube** scan (scanner/server unavailable; Rust analyzer support unverified)
-- Executing [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on GitHub (no remote configured)
+## Features
 
-## Quick start
+| Capability | Summary |
+| --- | --- |
+| Read-only intake | Offline JSON fixture (`fixtures/issues.json`) and read-only GitHub REST API (`ureq` v3, pagination, PR filtering, `--since`, `ETag`/`304`, rate-limit detection, GitHub Enterprise `api_base`). |
+| Classification | Deterministic offline `RuleClassifier` by default (`bug`, `enhancement`, `documentation`, `performance`, `unknown`); optional opt-in OpenAI-compatible LLM (`hybrid` or `llm` mode). |
+| Duplicate detection | Exact incremental weighted-Jaccard inverted index (`DuplicateIndex`) comparing only against strictly earlier issue numbers. |
+| Verification & routing | Verbatim evidence checks, finite score bounds, confidence/similarity thresholds, closed-issue skipping, and human-review routing. |
+| Report formats | Deterministic `report.md` and `report.json` by default, plus optional `report.csv` (formula-injection protected) and self-contained `report.html` dashboard. |
+| Checkpoints & resume | Atomic `state.json` (temp + `sync_all` + rename), append-only `log.jsonl`, `content_hash`/`basis_hash` invalidation, and config-fingerprinted `pipeline_version`. |
+| Watch / overnight mode | Repeated polling (`--watch`, `--interval`, `--duration`, `--cycles`) with cursor/ETag reuse and bounded rate-limit retry/backoff. |
+| Operator commands | `doctor` (offline checks + optional `--online`), `explain <NUMBER>`, and `completions <SHELL>`. |
+| Validated config | Optional `night-shift.toml` / `--config <PATH>` with `deny_unknown_fields` and precedence `CLI > config > defaults`. |
+| Hardening | `#![forbid(unsafe_code)]`, strict origin-restricted auth headers, `RedirectAuthHeaders::Never`, no secrets in logs or reports. |
 
-If Cargo is not on `PATH` in Windows PowerShell:
+## Architecture
+
+```mermaid
+flowchart LR
+    Intake["Intake<br/>fixture or GitHub API"] --> Normalize["Normalize<br/>strip md, stopwords, stem"]
+    Normalize --> Classify["Classify<br/>RuleClassifier default"]
+    Classify --> Duplicates["Duplicates<br/>DuplicateIndex weighted Jaccard"]
+    Duplicates --> Verify["Verify<br/>verbatim evidence & policy"]
+    Verify --> Report["Report<br/>md, json, csv, html"]
+
+    Classify -. "opt-in hybrid or llm" .-> LLM["LLM Classifier<br/>OpenAI-compatible API"]
+    LLM -. "content-hash cache" .-> LLMCache["llm-cache.json"]
+
+    Intake -. "cursor & ETag" .-> State["state.json<br/>atomic snapshot"]
+    Classify -. "checkpoint" .-> State
+    Verify -. "outcomes" .-> State
+    State -. "append events" .-> Log["log.jsonl<br/>append-only log"]
+```
+
+### Pipeline stages
+
+1. **Intake (`src/intake/`)**: `FixtureSource` reads local JSON arrays; `GitHubSource` performs read-only `GET` requests with `Link: rel="next"` pagination, PR filtering, `--since` filtering, conditional `If-None-Match`/`304`, and HTTP `403`/`429` rate-limit detection.
+2. **Normalize (`src/normalize.rs`)**: strips Markdown syntax and bare URLs, lowercases, drops short/numeric tokens and stopwords, and applies deterministic English suffix stemming.
+3. **Classify (`src/classify.rs`, `src/llm.rs`)**: `RuleClassifier` scores labels, title, and body with explicit weights (`confidence < 1.0`, up to 4 verbatim quotes). Optional `LlmClassifier` runs only when `classifier.mode` is `"hybrid"` or `"llm"`.
+4. **Duplicates (`src/duplicates.rs`)**: `DuplicateIndex` computes exact weighted-Jaccard similarity (title `2.0`, body-only `1.0`) against strictly earlier issue numbers using sound weight-ratio, prefix, and numerator pruning.
+5. **Verify (`src/verify.rs`)**: validates verbatim evidence, finite score bounds, confidence/similarity thresholds, and candidate ordering; skips closed issues with `"issue is closed"`; routes uncertain or failed checks to human review.
+6. **Report (`src/report.rs`)**: emits deterministic morning reports sorted by ascending issue number with no wall-clock timestamps or random identifiers.
+7. **State & Watch (`src/state.rs`, `src/pipeline.rs`)**: manages atomic `state.json`, append-only `log.jsonl`, hash-based reuse, `--fail-after` interruption, optional `--jobs` parallel classification, and bounded watch-mode polling.
+
+For full module contracts, invariants, and state schemas, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Installation & build
+
+Prerequisites: Rust toolchain (edition `2021`, tested locally with `rustc 1.100.1`; `Cargo.toml` declares MSRV `1.85`, not yet verified locally).
+
+**Windows (PowerShell)** — if Cargo is not on `PATH`:
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+cargo build --release
+.\target\release\night-shift.exe --version
 ```
 
+**Linux / macOS (bash)**:
+
 ```sh
-# Build and run the offline test suite (never hits the network)
-cargo build
-cargo test
+cargo build --release
+./target/release/night-shift --version
+```
 
-# Show help (same output when run with no arguments) or version
-cargo run -- --help
-cargo run -- --version
+Optionally install the binary into Cargo's bin directory:
 
-# Run offline triage using the bundled fixture (fixtures/issues.json)
-cargo run -- triage --dry-run
+```sh
+cargo install --path .
+```
 
-# Simulate an interruption after 2 issues (exits 75), then resume, then replay
+## Quick start
+
+```sh
+# 1. Offline fixture triage (default: markdown + json reports)
+cargo run -- triage --fixture fixtures/issues.json --dry-run
+
+# 2. Simulated interruption after 2 new issues (exits 75), resume, then idempotent replay
 cargo run -- triage --fixture fixtures/issues.json --state-dir .night-shift --out .night-shift/out --fail-after 2 --dry-run
 cargo run -- triage --fixture fixtures/issues.json --state-dir .night-shift --out .night-shift/out --dry-run
 cargo run -- triage --fixture fixtures/issues.json --state-dir .night-shift --out .night-shift/out --dry-run
 
-# Run a short 2-cycle watch smoke test on the offline fixture
+# 3. Short 2-cycle watch smoke test on the offline fixture
 cargo run -- triage --fixture fixtures/issues.json --watch --interval 10ms --cycles 2 --state-dir .night-shift --out .night-shift/out --dry-run
 
-# Six-hour overnight fixture command (not yet executed end-to-end here)
-cargo run -- triage --fixture fixtures/issues.json --watch --interval 60s --duration 6h --state-dir .night-shift
+# 4. Emit CSV and self-contained HTML reports alongside Markdown and JSON
+cargo run -- triage --fixture fixtures/issues.json --format markdown,json,csv,html --dry-run
 
-# Read-only live GitHub intake (GITHUB_TOKEN is optional)
+# 5. Live read-only GitHub intake (GITHUB_TOKEN is optional for public repos)
 cargo run -- triage --repo owner/name --dry-run
+
+# 6. Operator commands
+cargo run -- doctor --fixture fixtures/issues.json --state-dir .night-shift
+cargo run -- explain 101 --state-dir .night-shift
+cargo run -- completions powershell
 ```
 
-## CLI flags summary
+To pass a token on PowerShell: `$env:GITHUB_TOKEN = "<token>"` (or `export GITHUB_TOKEN="<token>"` on bash). Never commit tokens or place them in `night-shift.toml`.
 
-Top-level options: `--help` (`-h`), `--version` (`-V`), or no arguments (prints
-help and exits `0`).
+## CLI reference
 
-Subcommand: `night-shift triage [OPTIONS]`
+Running `night-shift` with no arguments, `--help` (`-h`), or `--version` (`-V`) exits `0`.
+
+### `night-shift triage [OPTIONS]`
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--config <PATH>` | auto-load `night-shift.toml` | Optional TOML config file (see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)) |
-| `--fixture <PATH>` | `fixtures/issues.json` | Offline JSON fixture path (conflicts with `--repo`) |
-| `--repo <OWNER/NAME>` | none | Read-only GitHub repository (conflicts with `--fixture`) |
-| `--state-dir <DIR>` | `.night-shift` | Directory for `state.json` and `log.jsonl` |
-| `--out <DIR>` | `.night-shift/out` | Directory for generated report files |
-| `--format <FORMAT>` | `markdown,json` (or `[report].formats`) | Output format(s): `markdown`, `json`, `csv`, `html` (comma-separated or repeated) |
-| `--jobs <N>` | `1` (or `[performance].jobs`) | Classification worker threads (`0` = auto up to `64`, max `64`; sequential when `1` or with `--fail-after`) |
-| `--dry-run` | off (behavior is always read-only) | Prints dry-run confirmation note |
-| `--max-issues <N>` | none | Maximum number of issues to fetch |
-| `--since <RFC3339>` | none | Only fetch issues updated at or after this RFC3339 timestamp |
-| `--fail-after <N>` | none | Demo/test fault injection: exit `75` after classifying `N` new issues |
-| `--watch` | off | Poll repeatedly until `--cycles`, `--duration`, or Ctrl+C |
-| `--interval <DURATION>` | `60s` | Delay between watch cycles (`ms`, `s`, `m`, `h`, or plain seconds) |
-| `--duration <DURATION>` | none | Optional total duration bound for `--watch` |
-| `--cycles <N>` | none | Optional maximum number of completed cycles (`>= 1`) |
+| `--config <PATH>` | auto-load `night-shift.toml` | Path to a TOML configuration file (fails with exit `1` if missing or invalid when passed explicitly). |
+| `--fixture <PATH>` | `fixtures/issues.json` | Offline JSON fixture path (conflicts with `--repo`). |
+| `--repo <OWNER/NAME>` | none | Read-only GitHub repository (conflicts with `--fixture`). |
+| `--state-dir <DIR>` | `.night-shift` | Directory for `state.json`, `log.jsonl`, and optional `llm-cache.json`. |
+| `--out <DIR>` | `.night-shift/out` | Directory for generated report files. |
+| `--format <FORMAT>` | `markdown,json` (or `[report].formats`) | Report format(s): `markdown`, `json`, `csv`, `html` (comma-separated or repeated). |
+| `--dry-run` | off (behavior is always read-only) | Prints a confirmation note that no GitHub writes occur. |
+| `--max-issues <N>` | none | Maximum number of issues to fetch. |
+| `--since <RFC3339>` | none | Only fetch issues updated at or after this RFC3339 timestamp. |
+| `--fail-after <N>` | none | Demo/test fault injection: save checkpoints and exit `75` after classifying `N` new issues. |
+| `--watch` | off | Poll repeatedly until `--cycles`, `--duration`, or Ctrl+C. |
+| `--interval <DURATION>` | `60s` | Delay between watch cycles (`ms`, `s`, `m`, `h`, or plain seconds). |
+| `--duration <DURATION>` | none | Optional total duration bound for `--watch`. |
+| `--cycles <N>` | none | Optional maximum number of completed cycles (`>= 1`). |
+| `--jobs <N>` | `1` (or `[performance].jobs`) | Classification worker threads (`0` = auto up to `64`, max `64`; sequential when `1` or with `--fail-after`). |
 
-Exit codes: `0` success (or `--help`/`--version`), `1` runtime/state/intake
-error, `2` CLI misuse (invalid flags, durations, or cycle counts), and `75`
-simulated `--fail-after` interruption.
+### `night-shift doctor [OPTIONS]`
 
-## Operator commands
+Offline by default; checks config validation, report formats, state directory writability, `state.json` compatibility, `log.jsonl` parseability, and token env-var presence (value never printed).
 
-In addition to `triage`, Night Shift provides read-only operator utilities:
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config <PATH>` | auto-load `night-shift.toml` | TOML config file to validate. |
+| `--state-dir <DIR>` | `.night-shift` | State directory to inspect (not created if missing). |
+| `--fixture <PATH>` | none | Validate `state.json` source compatibility against this fixture (conflicts with `--repo`). |
+| `--repo <OWNER/NAME>` | none | Validate `state.json` source compatibility against this repo (conflicts with `--fixture`). |
+| `--online` | off | Perform a read-only `GET <api_base>/rate_limit` connectivity check. |
+| `--json` | off | Emit the check report as a single JSON object. |
 
-- `night-shift doctor [--config PATH] [--state-dir DIR] [--fixture PATH | --repo OWNER/NAME] [--online] [--json]` —
-  offline by default. Validates configuration, report formats, state directory
-  writability (warning without creating it if missing), `state.json`
-  schema/pipeline/source compatibility, `log.jsonl` parseability, and whether
-  the configured token env var is set (never printing its value). Pass
-  `--online` to perform a read-only `GET <api_base>/rate_limit` check using the
-  configured origin-restricted auth rules. Exits `0` when no checks fail
-  (`warn` still exits `0`), `1` on any failure, and `2` on CLI misuse.
-- `night-shift explain <NUMBER> [--state-dir DIR] [--json]` — inspects a stored
-  issue record in `<state-dir>/state.json` and prints its decision
-  (`suggested`, `needs_review`, or `skipped`), category/confidence, verbatim
-  evidence citations, duplicate suggestions, review reasons, and short content
-  and basis hashes.
-- `night-shift completions <SHELL>` — generates shell completion scripts for
-  `bash`, `zsh`, `fish`, `powershell`, or `elvish` to stdout.
+### `night-shift explain <NUMBER> [OPTIONS]`
 
-```sh
-night-shift doctor
-night-shift doctor --fixture fixtures/issues.json --state-dir .night-shift --json
-night-shift doctor --online
-night-shift explain 101 --state-dir .night-shift
-night-shift explain 105 --state-dir .night-shift --json
-night-shift completions bash > ~/.local/share/bash-completion/completions/night-shift
-```
+Inspects a stored issue record in `<state-dir>/state.json` and displays its decision (`suggested`, `needs_review`, or `skipped`), category, confidence, verbatim evidence citations, duplicate suggestions, review reasons, and short content/basis hashes.
+
+| Argument / Flag | Default | Description |
+| --- | --- | --- |
+| `<NUMBER>` | required | Issue number to look up in `state.json`. |
+| `--state-dir <DIR>` | `.night-shift` | Directory containing `state.json`. |
+| `--json` | off | Print the stored explanation as pretty-printed JSON. |
+
+### `night-shift completions <SHELL>`
+
+Generates shell completion scripts to stdout for `bash`, `zsh`, `fish`, `powershell`, or `elvish`.
+
+### Exit codes
+
+| Code | Meaning |
+| ---: | --- |
+| `0` | Success (`triage`, `explain`, `completions`, `--help`/`--version`, or `doctor` with no `fail` checks; `warn` still exits `0`). |
+| `1` | Runtime, intake, config validation, incompatible state, missing `explain` issue, or `doctor` failure. |
+| `2` | CLI misuse (unknown flag, invalid duration/cycles/jobs value, conflicting `--fixture`/`--repo`). |
+| `75` | Simulated interruption triggered by `--fail-after <N>`. |
 
 ## Configuration
 
-Night Shift supports an optional validated TOML config file (`night-shift.toml` in the
-current directory, or passed explicitly via `--config <PATH>`). Precedence is
-CLI flags > config file > built-in defaults. Configure classifier mode (`rules`
-default, optional OpenAI-compatible `hybrid` or `llm`), thresholds and extra
-labels/keywords, duplicate threshold/cap, report formats, parallel jobs, and
-GitHub Enterprise `api_base` / `token_env` settings. See
-[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) and
-[`night-shift.example.toml`](night-shift.example.toml).
+Night Shift optionally loads `night-shift.toml` from the current working directory (or `--config <PATH>`). Precedence is **CLI flags > config file > built-in defaults**. Unknown keys are rejected.
 
-### Optional LLM classification
+```toml
+[classifier]
+mode = "rules"           # "rules" | "hybrid" | "llm"
+min_confidence = 0.6
 
-By default (`classifier.mode = "rules"`), Night Shift runs completely offline with
-deterministic rules. To opt into any OpenAI-compatible `/chat/completions` API,
-set `mode = "hybrid"` (falls back to rules on failure) or `mode = "llm"` (returns
-`unknown`/`0.0` on failure so verification routes the issue to human review) and
-export the API key in the environment variable named by
-`classifier.llm.api_key_env` (default `OPENAI_API_KEY`). Successful LLM responses
-are schema-validated, evidence-checked verbatim, redacted on error, and cached
-by content hash in `<state-dir>/llm-cache.json`. The LLM path is tested offline
-with a scripted fake transport; no live LLM API call has been executed here.
+[classifier.llm]
+api_base = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+api_key_env = "OPENAI_API_KEY"
+timeout_secs = 30
+cache = true
+
+[duplicates]
+threshold = 0.35
+max_suggestions = 3
+
+[github]
+api_base = "https://api.github.com"
+token_env = "GITHUB_TOKEN"
+
+[report]
+formats = ["markdown", "json"]  # markdown, json, csv, html
+
+[performance]
+jobs = 1                 # 1 = sequential, 0 = auto (max 64)
+```
+
+See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) and [`night-shift.example.toml`](night-shift.example.toml) for additive `extra_labels`/`extra_keywords`, GitHub Enterprise settings, and full validation rules.
 
 ## Output files
 
-Runtime directories `.night-shift/` and `.night-shift-demo/` are listed in
-`.gitignore` and should not be committed.
+Runtime artifacts live under `--state-dir` (default `.night-shift/`) and `--out` (default `.night-shift/out/`), both ignored by `.gitignore`. Morning reports contain **no wall-clock timestamps** or random IDs.
 
-- `<state-dir>/state.json` - atomic checkpoint snapshot recording
-  `schema_version` (`1`), `pipeline_version` (`rules-v1/dup-weighted-jaccard-v1`),
-  canonical `source` fingerprint, `cursor`, optional `etag`, and per-issue
-  records (`content_hash`, `basis_hash`, `classification`,
-  `duplicate_suggestions`, `verified`, and last-seen `issue` payload).
-  Incompatible `schema_version`, `pipeline_version`, or `source` fails with exit
-  code `1` rather than mixing state.
-- `<state-dir>/log.jsonl` - append-only JSON Lines event log with Unix epoch
-  `timestamp` and `event` (`run_started`, `run_resumed`, `issue_processed`,
-  `checkpoint_saved`, `run_interrupted`, `run_completed`, `cycle_started`,
-  `cycle_completed`, `rate_limited`).
-- `<out>/report.md` - deterministic Markdown morning report with summary counts,
-  `Suggested`, `Needs human review`, `Skipped`, issue URLs, verbatim evidence
-  quotes, and dry-run footer.
-- `<out>/report.json` - deterministic pretty-printed JSON report
-  (`schema_version: 1`, `source`, `dry_run: true`, `summary`, `suggestions`,
-  `needs_review`, `skipped`) sorted by ascending issue number.
-- `<out>/report.csv` - optional deterministic UTF-8 CSV (no BOM, `\n` endings)
-  with columns `number,title,url,state,decision,category,confidence,duplicate_of,duplicate_similarity,review_reasons,evidence_count`.
-  Cells starting with `=`, `+`, `-`, or `@` (after optional leading whitespace)
-  are prefixed with `'` to prevent spreadsheet formula injection.
-- `<out>/report.html` - optional self-contained single-file HTML dashboard with
-  inline CSS/JS (no external assets), summary cards, client-side filter tabs
-  (`All`, `Suggested`, `Needs review`, `Skipped`, `Duplicates`), escaped dynamic
-  text, `http://`/`https://`-only links, and no wall-clock timestamps.
+| File | Location | Purpose |
+| --- | --- | --- |
+| `report.md` | `<out>/` | Human-readable Markdown report with summary, citations, review reasons, skipped issues, and dry-run footer. |
+| `report.json` | `<out>/` | Pretty-printed deterministic JSON (`schema_version: 1`), sorted by ascending issue number. |
+| `report.csv` | `<out>/` | Optional UTF-8 CSV (no BOM, `\n` endings) with formula-injection protection. |
+| `report.html` | `<out>/` | Optional self-contained single-file HTML dashboard (inline CSS/JS, filter tabs, no external assets). |
+| `state.json` | `<state-dir>/` | Atomic checkpoint snapshot (`schema_version`, `pipeline_version`, `source`, `cursor`, `etag`, per-issue records). |
+| `log.jsonl` | `<state-dir>/` | Append-only JSON Lines event log with Unix epoch timestamps. |
+| `llm-cache.json` | `<state-dir>/` | Optional atomic content-hash cache written only when LLM mode runs with `classifier.llm.cache = true`. |
 
-## Architecture overview
+### Report example (fixture)
 
-Pipeline stages live explicitly in `src/pipeline.rs`:
+Excerpt from running on `fixtures/issues.json` (6 fetched: 4 suggested `#101`-`#104`, 1 needs review `#105`, 1 skipped closed `#106`, 1 duplicate suggestion `#102` -> `#101` at similarity `0.50`; full output in [`docs/DEMOS.md`](docs/DEMOS.md)):
 
-```text
-intake -> normalize -> classify -> duplicates -> verify -> report
-   |                                 |             |
-   +----------- state.json (atomic checkpoints) ---+
-   +----------- log.jsonl (append-only events) ----+
+```markdown
+# Night Shift Morning Report
+
+- Source: `fixture fixtures/issues.json`
+- Mode: dry-run (read-only; no GitHub changes made)
+- Issues fetched: 6
+- Suggested: 4
+- Needs human review: 1
+- Skipped: 1
+- Duplicate suggestions: 1
+
+## Suggested
+
+### #102 App crashes saving report with Overdue filter
+- Issue: https://github.com/example/night-shift/issues/102
+- Proposed label/category: `bug` (confidence: 0.83)
+- Duplicate suggestions:
+  - Possible duplicate of [#101](https://github.com/example/night-shift/issues/101) (similarity: 0.50; shared terms: `app`, `bound`, `crash`, `filter`, `index`, `overdue`, `report`, `save`, `step`)
+
+## Needs human review
+
+### #105 It broke again
+- Reasons:
+  - classification confidence 0.17 is below minimum threshold 0.60
+  - classification category is unknown
+  - classification has no evidence citations
+
+## Skipped
+
+### #106 Triage run takes several minutes on large repositories
+- Reason: issue is closed
 ```
 
-1. **Intake (`src/intake/`)**: `FixtureSource` (offline JSON) or `GitHubSource`
-   (read-only GitHub REST API with `Link: rel="next"` pagination, PR filtering,
-   `since`, `ETag`/`304`, and `403`/`429` rate-limit detection).
-2. **Normalize (`src/normalize.rs`)**: strips markdown syntax and bare URLs,
-   lowercases, drops single-character/numeric tokens and stopwords, and applies
-   light English suffix stemming.
-3. **Classify (`src/classify.rs`)**: deterministic `RuleClassifier` scoring
-   `bug`, `performance`, `documentation`, and `enhancement` via named weights on
-   labels, title, and body; confidence `< 1.0`; low scores become `unknown`; up
-   to 4 verbatim evidence quotes.
-4. **Duplicates (`src/duplicates.rs`)**: exact incremental inverted index
-   (`DuplicateIndex`) for weighted Jaccard similarity (title terms `2.0`,
-   body-only `1.0`), pruning unreachable candidates with weight-ratio and
-   numerator bounds while comparing each issue only against strictly earlier
-   issue numbers; emits up to 3 suggestions at `>= 0.35` with verbatim evidence
-   from both sides. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
-5. **Verify (`src/verify.rs`)**: checks verbatim evidence, finite bounds,
-   `MIN_CLASSIFICATION_CONFIDENCE = 0.6`, `MIN_DUPLICATE_SIMILARITY = 0.35`,
-   drops invalid duplicates with review reasons, and skips closed issues with
-   `"issue is closed"`.
-6. **Report (`src/report.rs`)**: writes deterministic `report.md` and
-   `report.json` with no timestamps or random identifiers.
-7. **State & Watch (`src/state.rs`, `src/pipeline.rs`)**: content-hash and
-   earlier-issue basis-hash resume rules ensure unchanged issues are reused with
-   zero classifier calls, while earlier-issue edits reuse stored classifications
-   and recompute only duplicates and verification. Watch mode retries rate
-   limits (fallback `60s`, cap `15m`, bounded by remaining `--duration`) and
-   preserves full reports across incremental cursor fetches and HTTP `304`.
+## Reliability & safety
 
-## Testing
+- **Read-only dry-run guarantee**: zero GitHub write endpoints exist in the repository; all suggestions await human approval.
+- **Atomic checkpoints**: `state.json` (and `llm-cache.json`) are written via temp file in the same directory -> flush -> `sync_all` -> rename.
+- **Hash invalidation**: `content_hash` detects edits to an issue; `basis_hash` covers all strictly earlier `(number, content_hash)` pairs so earlier edits reuse stored classifications and recompute only duplicates and verification.
+- **Config fingerprint**: non-default classifier/LLM/duplicate settings append `/cfg-<16-hex>` to `pipeline_version` in `state.json`, preventing silent mixing of incompatible checkpoints (exit `1`).
+- **Human review & closed issues**: closed issues are skipped; uncertain, ambiguous, or unverified results are routed to `needs_review`.
+- **Output injection safety**: CSV text cells starting with `=`, `+`, `-`, or `@` (after optional leading whitespace) are prefixed with `'`. HTML escapes all dynamic text and renders links only for `http://` / `https://` URLs.
+- **Token & prompt hygiene**: secrets are read only from environment variables, sent only to the matching HTTPS origin with `RedirectAuthHeaders::Never`, never logged, and redacted from LLM error excerpts. Issue content sent to an LLM is JSON-serialized as untrusted data under a fixed system prompt.
 
-Run `cargo test` (offline; never accesses the network). The current suite runs
-**82 passing tests** (0 failed, 0 ignored):
+## Performance
 
-- `src/lib.rs` unit tests (38): normalization, classification, duplicates,
-  verification, report rendering, state hashing/atomicity, CLI duration parsing,
-  and watch-loop behavior using a fake clock/sleeper
-- `tests/checkpoints.rs` (4): counting-classifier resume, basis invalidation,
-  mismatched state rejection, and CLI replay byte equality
-- `tests/cli.rs` (14): help/version flags, mutually exclusive flags, errors, and
-  end-to-end fixture triage
-- `tests/fixtures.rs` (4): schema and case-mix validation of `fixtures/issues.json`
-- `tests/intake.rs` (11): fixture filtering and mocked GitHub intake
-  (pagination, PR filtering, `304`, rate limits, host-restricted auth header)
-- `tests/triage.rs` (4): fixture classification, duplicate detection, order
-  independence, and JSON serialization
-- `tests/verify_report.rs` (3): routing, report contents, and byte determinism
-- `tests/watch.rs` (4): multi-cycle watch mode, restart cursor reuse, duration
-  bound, and exit code `2` validation
+`DuplicateIndex` (`src/duplicates.rs`) is an exact incremental inverted index whose results match the brute-force reference while pruning unreachable candidates. Optional `--jobs <N>` classifies only uncached issues via `std::thread::scope` while keeping checkpoints and reports sequential and byte-identical to `--jobs 1`.
 
-See [`docs/QUALITY.md`](docs/QUALITY.md) for lint/doc/SonarQube status and
-[`docs/EVIDENCE.md`](docs/EVIDENCE.md) for captured run evidence.
+Synthetic dense-vocabulary benchmark (`cargo run --release --example benchmark -- <N>`, Windows PowerShell 5.1, `rustc 1.100.1`, `--release`; environment-specific — full details in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)):
 
-## Performance and jobs
+| Issues (`N`) | `DuplicateIndex` time | Duplicate suggestions | Brute-force reference |
+| ---: | ---: | ---: | --- |
+| 1,000 | 339.33 ms | 868 | 8,132.32 ms (868) |
+| 2,000 | 1,010.45 ms | 2,920 | not run |
+| 5,000 | 6,219.35 ms | 11,430 | not run |
+| 10,000 | 28,468.42 ms | 26,418 | not run |
 
-Duplicate detection uses an exact incremental inverted index (`DuplicateIndex`)
-with conservative weight-ratio and numerator pruning, avoiding unnecessary
-all-pairs comparisons while producing results identical to brute-force scanning.
-Optional parallel classification is available via `--jobs <N>` (or
-`[performance].jobs` in config; default `1`, `0` for auto up to `64`, max `64`).
-Parallel workers classify only issues needing a fresh classification using
-`std::thread::scope`, while checkpoints and reports stay strictly sequential
-and byte-identical to `--jobs 1`. Parallel preclassification is disabled when
-`--fail-after` is set. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) for
-synthetic benchmark measurements and [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)
-for precedence rules.
+## Optional LLM classifier
 
-## Limitations
+By default (`classifier.mode = "rules"`), Night Shift runs completely offline with zero LLM calls. Opt in via `night-shift.toml`:
 
-- **Dry-run only**: no GitHub write code exists anywhere in the repository; all
-  suggestions require human approval.
-- **Rule-based analysis**: no LLM, embeddings, or ML model is used.
-- **Pending external/long-running items**: Omega SDK/Tirion specs, SonarQube
-  with Rust analyzer support, a real six-hour wall-clock run, and remote GitHub
-  Actions CI execution. A live read-only GitHub smoke check was performed
-  against `octocat/Hello-World` (see [`docs/EVIDENCE.md`](docs/EVIDENCE.md)).
+- `mode = "hybrid"`: calls the configured OpenAI-compatible `/chat/completions` endpoint; falls back to `RuleClassifier` on missing key, network/HTTP failure, or invalid JSON/schema.
+- `mode = "llm"`: calls the LLM endpoint; returns `unknown` with confidence `0.0` on failure so verification routes the issue to human review.
+- Strict `deny_unknown_fields` JSON parsing and verbatim evidence filtering still run, followed by `src/verify.rs`.
+- When `cache = true`, valid parsed responses are cached atomically in `<state-dir>/llm-cache.json` by SHA-256 of `(api_base, model, prompt_version, content_hash)`. Errors and fallbacks are never cached.
+- Verified offline using a scripted fake transport (`tests/llm.rs`); **no live LLM API call has been executed here**.
 
-## Project layout
+## Development & testing
 
-```text
-.
-├── .github/workflows/ci.yml # GitHub Actions CI (fmt, clippy, test; not yet run remotely)
-├── .gitignore               # Build artifacts, secrets, and runtime state ignores
-├── Cargo.toml               # Rust package metadata, dependencies, and lint settings
-├── PLAN.md                  # Ordered implementation plan
-├── README.md                # Project overview and usage
-├── docs/
-│   ├── DEMOS.md             # Captured interrupted-run, resume, and watch smoke outputs
-│   ├── EVIDENCE.md          # Verification command results and fresh demo evidence
-│   ├── OMEGA_INTEGRATION.md # Native checkpoints vs pending Omega/Tirion specs
-│   └── QUALITY.md           # Quality checks, SonarQube status, and limitations
-├── fixtures/
-│   └── issues.json          # Synthetic offline issue fixture (6 issues)
-├── src/
-│   ├── classify.rs          # Classifier trait and deterministic RuleClassifier
-│   ├── cli.rs               # clap CLI definition and duration parsing
-│   ├── duplicates.rs        # Weighted-Jaccard duplicate detection
-│   ├── error.rs             # Validation, intake, report, state, and triage errors
-│   ├── intake/
-│   │   ├── mod.rs           # IssueSource trait, FetchRequest/Result, RFC3339 parser
-│   │   ├── fixture.rs       # Offline JSON fixture source
-│   │   └── github.rs        # Read-only GitHub REST API source and HttpTransport
-│   ├── lib.rs               # Library entry point (#![forbid(unsafe_code)]) and CLI runner
-│   ├── main.rs              # Thin binary wrapper (#![forbid(unsafe_code)])
-│   ├── model.rs             # Issue, Classification, Evidence, and DuplicateSuggestion
-│   ├── normalize.rs         # Markdown stripping, stopwords, stemming, span helpers
-│   ├── pipeline.rs          # Explicit checkpointed stages and watch loop
-│   ├── report.rs            # Deterministic Markdown and JSON morning reports
-│   ├── state.rs             # Atomic state.json snapshot, SHA-256 hashing, log.jsonl
-│   └── verify.rs            # Evidence/policy verification and human-review routing
-└── tests/
-    ├── checkpoints.rs       # Resume, basis invalidation, and CLI replay tests
-    ├── cli.rs               # CLI and end-to-end fixture triage tests
-    ├── fixtures.rs          # Fixture JSON and schema checks
-    ├── intake.rs            # Validation and mocked GitHub intake tests
-    ├── triage.rs            # Classification, duplicate, and JSON tests
-    ├── verify_report.rs     # Verification, report structure, and determinism tests
-    └── watch.rs             # Watch-mode CLI cycles, restart cursor reuse, and exit-2 tests
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo doc --no-deps
+cargo test
 ```
+
+On Windows PowerShell, set `$env:RUSTDOCFLAGS = "-D warnings"` before `cargo doc --no-deps`.
+
+The local offline suite passes **144 tests** (`0` failed, `0` ignored):
+
+- Unit tests (`src/` / `lib`): **74**
+- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `fixtures` (4), `intake` (11), `llm` (3), `ops` (8), `perf` (6), `triage` (4), `verify_report` (4), `watch` (4)
+
+CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` on `ubuntu-latest` for every push and pull request. See [`docs/QUALITY.md`](docs/QUALITY.md), [`docs/EVIDENCE.md`](docs/EVIDENCE.md), and [`docs/DEMOS.md`](docs/DEMOS.md) for historical captured evidence and checks.
+
+## Limitations & pending items
+
+- **Read-only by design**: no GitHub write actions (no labeling, commenting, or closing issues).
+- **Omega SDK adapter / Tirion build**: native pure-Rust checkpoints/stages are implemented; external Omega/Tirion integration awaits verified specs ([`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md)).
+- **SonarQube scan**: not run (scanner/server unavailable; Rust analyzer support unverified).
+- **Real 6-hour wall-clock run**: watch mode is tested via short fixture runs and fake-clock unit tests, not a full 6-hour overnight run.
+- **Remote GitHub Actions CI run**: workflow committed locally; execution on GitHub Actions is pending.
+- **Live LLM API call**: LLM path verified offline with a fake transport only; no live API call has been executed.
+- **MSRV 1.85 verification**: `rust-version = "1.85"` is declared in `Cargo.toml`, but only `rustc 1.100.1` has been tested locally.
 
 ## Roadmap
 
-- [x] 01. Scaffold the Rust CLI, fixtures, and README.
-- [x] 02. Add read-only GitHub intake, pagination, rate limits, and fixture mode.
-- [x] 03. Produce structured classifications, confidence, evidence, and duplicate suggestions.
-- [x] 04. Verify results and generate a morning report; route uncertain cases to human review.
-- [x] 05. Native Rust checkpoints, restart/resume, and idempotent replay (external Omega adapter and Tirion build pending verified specs).
-- [ ] 06. Add tests, an interrupted-run demo, and a six-hour run log (watch harness, tests, and `docs/DEMOS.md` done; real six-hour run log pending).
-- [ ] 07. Add SonarQube checks, documentation, and demo evidence (local fmt/clippy/doc/test checks, CI workflow, docs, and fresh demo evidence done; SonarQube pending).
+- [x] Issues 01-07: CLI scaffold, read-only intake, classification & duplicates, verification & morning reports, native checkpoints/resume, watch harness & demos, local quality checks & docs.
+- [x] PR #8: Repository foundation, templates, and policies.
+- [x] PR #11: Validated TOML configuration (`night-shift.toml`, `--config`, config fingerprint).
+- [x] PR #12: Optional CSV and self-contained HTML morning report formats.
+- [x] PR #13: Operator commands (`doctor`, `explain`, `completions`).
+- [x] PR #14: Incremental `DuplicateIndex`, `--jobs` parallel classification, and benchmark.
+- [x] PR #15: Optional OpenAI-compatible LLM classifier (`hybrid`/`llm` modes, caching).
+- [ ] Pending external/long-running items: Omega/Tirion integration, SonarQube scan, real 6-hour run, live GitHub Actions run, live LLM API call, MSRV 1.85 toolchain check.
 
-## Contributing / Security
+## Project structure
 
-- Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for prerequisites, offline test rules, and local checks.
-- Please follow our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-- To report a security vulnerability privately, see [`SECURITY.md`](SECURITY.md).
-- Release notes live in [`CHANGELOG.md`](CHANGELOG.md).
+```text
+.
+├── .github/workflows/ci.yml # GitHub Actions CI (fmt, clippy, test)
+├── Cargo.toml               # Crate metadata, dependencies, MSRV 1.85, forbid(unsafe_code)
+├── CHANGELOG.md             # Release and unreleased change notes
+├── PLAN.md                  # Original ordered plan
+├── README.md                # Project overview and usage
+├── night-shift.example.toml # Commented sample configuration
+├── docs/                    # Architecture, config, demos, evidence, perf, quality, ADRs
+├── examples/benchmark.rs    # Synthetic DuplicateIndex benchmark
+├── fixtures/issues.json     # Offline 6-issue demo fixture
+├── src/                     # Library, CLI, pipeline, classifiers, state, reports, ops
+└── tests/                   # 11 integration test suites (70 tests + 74 lib unit tests)
+```
+
+## Documentation index
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module map, pipeline contracts, state schema, concurrency, security boundaries
+- [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — TOML schema, validation rules, precedence, GitHub Enterprise, LLM config
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — `DuplicateIndex` design, `--jobs` parallelism, synthetic benchmarks
+- [`docs/DEMOS.md`](docs/DEMOS.md) — captured interrupted-run, resume, replay, and 2-cycle watch smoke outputs
+- [`docs/EVIDENCE.md`](docs/EVIDENCE.md) — captured verification results and live read-only GitHub smoke check
+- [`docs/QUALITY.md`](docs/QUALITY.md) — crate hardening, CI workflow, SonarQube status, and limitations
+- [`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md) — native Rust checkpoints vs. pending Omega/Tirion specs
+- [`docs/adr/`](docs/adr/README.md) — architecture decision records (0001-0006)
+
+## Contributing & security
+
+- Contributions: see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+- Security reports: see [`SECURITY.md`](SECURITY.md).
+- Changes: see [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
-Licensed under the MIT License. See [`LICENSE`](LICENSE) for details.
+Licensed under the MIT License. See [`LICENSE`](LICENSE).
