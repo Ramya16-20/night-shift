@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#52)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#53)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#52 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#53 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
