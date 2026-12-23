@@ -1242,6 +1242,14 @@ pub fn run_verify_state(args: &VerifyStateArgs) -> Result<VerifyStateRun, String
             }
             None => {
                 without_payload += 1;
+                if args.strict {
+                    errors.push(VerifyStateError {
+                        number: Some(number),
+                        code: "missing_payload",
+                        message: "stored issue payload is missing; re-run triage to refresh state"
+                            .to_string(),
+                    });
+                }
             }
         }
 
