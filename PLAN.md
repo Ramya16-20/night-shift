@@ -18,3 +18,40 @@ Use only Rust for implementation. Verify a supported Rust-only Omega integration
 
 ## Acceptance
 Fixture demo works without credentials; restart avoids duplicate work; reports cite sources and flag uncertainty; tests pass. Record actual checks and run evidence.
+
+## Progress (as of 2026-12-23)
+
+### Ordered issues (01-07)
+
+- [x] **01. Scaffold the Rust CLI, fixtures, and README.** Complete (`clap` CLI, `fixtures/issues.json`, initial docs).
+- [x] **02. Read-only GitHub intake, pagination, rate limits, and fixture mode.** Complete (`src/intake/`, `ureq` v3, `Link: rel="next"`, PR/`--since` filtering, `ETag`/`304`, rate-limit detection, offline mocked transport tests; historical public smoke check against `octocat/Hello-World` recorded 2026-12-22).
+- [x] **03. Structured classifications, confidence, evidence, and duplicate suggestions.** Complete (`RuleClassifier`, verbatim citations, weighted-Jaccard duplicates).
+- [x] **04. Verify results and generate a morning report; route uncertain cases to human review.** Complete (`src/verify.rs`, deterministic `report.md` / `report.json`, closed-issue skipping).
+- [x] **05. Checkpoints, restart/resume, and idempotent replay.** Native pure-Rust implementation complete (`state.json` atomic writes, `log.jsonl`, content/basis hashing, `--fail-after` exit `75`). **Pending external:** verified Omega Rust SDK adapter and Tirion build specification (`docs/OMEGA_INTEGRATION.md`).
+- [x] **06. Tests, interrupted-run demo, and six-hour run log.** Automated offline tests, interrupted-run/resume/replay demos, and short 2-cycle watch smoke run complete (`docs/DEMOS.md`). **Pending external:** real 6-hour wall-clock overnight run.
+- [x] **07. Quality checks, documentation, and demo evidence.** Local formatting/clippy/doc/test checks, hardening (`#![forbid(unsafe_code)]`), and captured evidence complete (`docs/QUALITY.md`, `docs/EVIDENCE.md`). **Pending external:** SonarQube scan (scanner/server and Rust analyzer unavailable here).
+
+### Post-baseline upgrades (`0.2.0`)
+
+- [x] **PR #8**: Repository foundation, templates, and policies.
+- [x] **PR #11**: Validated TOML configuration (`night-shift.toml`, `--config`, config fingerprint in `pipeline_version`).
+- [x] **PR #12**: Optional CSV (`report.csv`, formula-injection neutralized) and self-contained HTML dashboard (`report.html`) formats.
+- [x] **PR #13**: Operator commands (`doctor`, `explain`, `completions`).
+- [x] **PR #14**: Incremental exact `DuplicateIndex`, `--jobs <N>` parallel classification, and synthetic benchmark (`docs/PERFORMANCE.md`).
+- [x] **PR #15**: Optional OpenAI-compatible LLM classifier (`hybrid` / `llm` modes, prompt framing, atomic content-hash caching, verified offline with fake transport).
+- [x] **PR #16 & hardening / CI / release (`0.2.0`)**: `proptest` property tests, `insta` snapshots, edge-case tests, `docs/ARCHITECTURE.md` and ADRs `0001`-`0006`, multi-platform CI workflow (`.github/workflows/ci.yml`), `deny.toml`, release workflow (`.github/workflows/release.yml`), `docs/CI_CD.md`, version bump to `0.2.0`, and refreshed verification docs.
+
+### Verification summary (`0.2.0`, 2026-12-23)
+
+- Local Windows checks (`rustc 1.100.1`): `cargo check`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`, `cargo test` (**168 passed, 0 failed, 0 ignored**), and `cargo run --quiet -- --version` (`night-shift 0.2.0`) all exit `0`.
+- Fixture demos (`--fail-after 2` exit `75`, resume, replay, `--jobs 2` byte-identical hashes, `--format markdown,json,csv,html`, `doctor`, `explain 105`, `completions bash`) captured in `docs/EVIDENCE.md`.
+
+### Remaining pending external items
+
+- Omega SDK adapter and Tirion build
+- SonarQube scan
+- Real 6-hour wall-clock watch run
+- Remote GitHub Actions execution (`ci.yml` and `release.yml`)
+- Live LLM API call
+- Manual MSRV `1.88.0` toolchain verification (aligned with `Cargo.toml` and `proptest 1.12.0`)
+- Optional local tools not installed: `cargo-deny`, `cargo-llvm-cov`, `cargo-audit`

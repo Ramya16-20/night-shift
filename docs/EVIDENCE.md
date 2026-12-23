@@ -1,9 +1,189 @@
 # Verification and Demo Evidence
 
+## 0.2.0 verification (2026-12-23)
+
+Captured on **2026-12-23** on Windows (PowerShell 5.1) for `night-shift 0.2.0`
+using `rustc 1.100.1 (20ddd0171 2026-11-25)` and `cargo 1.100.1 (3acc79c0c 2026-11-05)`.
+
+All generated runtime state/output directories were written outside the
+repository under `C:\Users\DELL\AppData\Local\Temp\opencode\ns-release` and
+deleted immediately after capture (`CLEANUP_DONE=True`). No generated runtime
+state is committed.
+
+### Automated checks (`0.2.0`)
+
+Exact commands run with `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"` and
+`$env:RUSTDOCFLAGS = "-D warnings"`:
+
+| Command | Exit code | Summary |
+| --- | --- | --- |
+| `cargo check` | `0` | Updated `Cargo.lock` (`night-shift` `0.2.0`); finished cleanly |
+| `cargo metadata --no-deps --format-version 1` | `0` | `name=night-shift`, `version=0.2.0`, `rust_version=1.88` |
+| `cargo fmt --check` | `0` | Clean |
+| `cargo clippy --all-targets -- -D warnings` | `0` | Finished with 0 warnings/errors |
+| `cargo doc --no-deps` | `0` | Generated `target\doc\night_shift\index.html` with 0 warnings |
+| `cargo test` | `0` | **168 passed; 0 failed; 0 ignored** |
+| `cargo run --quiet -- --version` | `0` | `night-shift 0.2.0` |
+
+### `cargo test` breakdown (`0.2.0`)
+
+| Test target | Passed | Failed | Ignored |
+| --- | ---: | ---: | ---: |
+| Unit tests (`src/lib.rs`) | 74 | 0 | 0 |
+| Binary unit tests (`src/main.rs`) | 0 | 0 | 0 |
+| `tests/checkpoints.rs` | 4 | 0 | 0 |
+| `tests/cli.rs` | 16 | 0 | 0 |
+| `tests/config.rs` | 6 | 0 | 0 |
+| `tests/edge_cases.rs` | 8 | 0 | 0 |
+| `tests/fixtures.rs` | 4 | 0 | 0 |
+| `tests/intake.rs` | 11 | 0 | 0 |
+| `tests/llm.rs` | 3 | 0 | 0 |
+| `tests/ops.rs` | 8 | 0 | 0 |
+| `tests/perf.rs` | 6 | 0 | 0 |
+| `tests/properties.rs` | 11 | 0 | 0 |
+| `tests/snapshots.rs` | 5 | 0 | 0 |
+| `tests/triage.rs` | 4 | 0 | 0 |
+| `tests/verify_report.rs` | 4 | 0 | 0 |
+| `tests/watch.rs` | 4 | 0 | 0 |
+| Doc-tests (`night_shift`) | 0 | 0 | 0 |
+| **Total** | **168** | **0** | **0** |
+
+### Fixture triage, resume, parallel, format, and ops checks (`0.2.0`)
+
+Run using `$bin = ".\target\debug\night-shift.exe"` and
+`$tmp = "C:\Users\DELL\AppData\Local\Temp\opencode\ns-release"`:
+
+Clean triage (exit `0`):
+
+```text
+note: dry-run performs no GitHub writes
+fetched 6 issue(s) from fixture fixtures/issues.json
+processed=6 reused=0 duplicates_recomputed=0
+suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
+report markdown: C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\clean\out\report.md
+report json: C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\clean\out\report.json
+EXIT_CLEAN=0
+```
+
+Interrupted run with `--fail-after 2` (exit `75`):
+
+```text
+interrupted: simulated interruption after classifying 2 issue(s) (--fail-after 2) (processed=2 reused=0 duplicates_recomputed=0; state saved in 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\resume')
+EXIT_FAIL_AFTER=75
+report.md exists: False
+state.json exists: True
+```
+
+Resume from checkpoint (exit `0`):
+
+```text
+note: dry-run performs no GitHub writes
+fetched 6 issue(s) from fixture fixtures/issues.json
+processed=4 reused=2 duplicates_recomputed=0
+suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
+report markdown: C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\resume\out\report.md
+report json: C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\resume\out\report.json
+EXIT_RESUME=0
+```
+
+Idempotent replay (exit `0`):
+
+```text
+note: dry-run performs no GitHub writes
+fetched 6 issue(s) from fixture fixtures/issues.json
+processed=0 reused=6 duplicates_recomputed=0
+suggested=4 needs_review=1 skipped=1 duplicate_suggestions=1
+report markdown: C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\resume\out\report.md
+report json: C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\resume\out\report.json
+EXIT_REPLAY=0
+```
+
+Byte-for-byte determinism check (clean vs. interrupted + resumed + replayed, and clean vs. `--jobs 2`):
+
+```text
+report.md match: True (4C7622CB2797D577DE327B36A82F4646F1BE886707D56002CE03E453EA4E5FFE)
+report.json match: True (0B07196D33938660BC9E5D8D6573E7FCD9D9C6FECFEFF431B3EB8065452C459D)
+report.md jobs2 match: True (4C7622CB2797D577DE327B36A82F4646F1BE886707D56002CE03E453EA4E5FFE)
+report.json jobs2 match: True (0B07196D33938660BC9E5D8D6573E7FCD9D9C6FECFEFF431B3EB8065452C459D)
+```
+
+All report formats (`--format markdown,json,csv,html`, exit `0`):
+
+```text
+report.csv    1043 bytes
+report.html  19025 bytes
+report.json   8698 bytes
+report.md     3664 bytes
+```
+
+`doctor --fixture fixtures/issues.json --state-dir $tmp\clean` (exit `0`):
+
+```text
+[ok] config: source=built-in defaults; min_confidence=0.60, duplicate_threshold=0.35, max_suggestions=3, report_formats=markdown,json, api_base=https://api.github.com, token_env=GITHUB_TOKEN
+[ok] report_formats: valid (markdown,json)
+[ok] state_dir: 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\clean' exists and is writable
+[ok] state: 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\clean\state.json' valid (schema_version=1, pipeline_version=rules-v1/dup-weighted-jaccard-v1, source=fixture:\\?\C:\Users\DELL\OneDrive\Desktop\Night Shift\fixtures\issues.json, issues=6, source matches)
+[ok] log: 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-release\clean\log.jsonl' valid (14 event(s))
+[warn] credentials: env var 'GITHUB_TOKEN' is unset or blank (optional; not required in fixture mode)
+EXIT_DOCTOR=0
+```
+
+`explain 105 --state-dir $tmp\clean` (exit `0`):
+
+```text
+Issue #105: It broke again
+State: open
+URL: https://github.com/example/night-shift/issues/105
+Decision: needs_review
+Category: unknown (confidence: 0.17)
+Evidence: none
+Duplicate suggestions: none
+Review reasons:
+  - classification confidence 0.17 is below minimum threshold 0.60
+  - classification category is unknown
+  - classification has no evidence citations
+Hashes: content=b01a42d06aaa basis=943bb694956c
+EXIT_EXPLAIN=0
+```
+
+`completions bash` (exit `0`):
+
+```text
+EXIT_COMPLETIONS=0
+completions bash lines: 288 bytes: 9772
+```
+
+Cleanup confirmation:
+
+```text
+CLEANUP_DONE=True
+```
+
+### Benchmark reference
+
+Synthetic dense-vocabulary `DuplicateIndex` benchmark results were measured on
+**2026-12-23** with `cargo run --release --example benchmark -- <N>` (1,000 to
+10,000 issues; ~24x faster than brute-force reference at `N = 1,000` with
+identical suggestions). See [`PERFORMANCE.md`](PERFORMANCE.md) for the full
+table and environment details.
+
+### Items not executed / pending (`0.2.0`)
+
+- **Omega SDK adapter / Tirion build**: native pure-Rust checkpoints/stages are implemented; external specs are unavailable.
+- **SonarQube scan**: scanner/server unavailable; Rust analyzer support unverified.
+- **Real six-hour wall-clock watch run**: verified only via short fixture runs and fake-clock unit tests.
+- **Remote GitHub Actions execution**: CI and release workflows committed locally; remote runs pending.
+- **Live LLM API call**: LLM classifier verified offline with a fake transport only.
+- **MSRV `1.88.0` toolchain check**: only `rustc 1.100.1` is installed locally.
+- **Optional local tools not installed**: `cargo-deny`, `cargo-llvm-cov`, `cargo-audit`.
+
+---
+
+## Historical: 0.1.0 baseline capture (2026-12-22)
+
 > **Historical capture (2026-12-22):** This log captures the Issue 07 baseline
-> (`82` tests) prior to PRs #11-#15. The current repository state passes `144`
-> local tests; see [`../README.md`](../README.md) and
-> [`PERFORMANCE.md`](PERFORMANCE.md) for current totals and benchmarks.
+> (`82` tests) prior to PRs #11-#16. See the `0.2.0 verification` section above
+> for current results.
 
 Captured on **2026-12-22** on Windows (PowerShell 5.1) for `night-shift 0.1.0`
 using `rustc 1.100.1 (20ddd0171 2026-11-25)` and `cargo 1.100.1 (3acc79c0c 2026-11-05)`.
