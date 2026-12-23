@@ -2213,4 +2213,228 @@ mod tests {
         assert!(check.detail.contains("https://"), "{}", check.detail);
         assert!(transport.requests.borrow().is_empty());
     }
+
+    #[test]
+    fn decision_labels_sanitize_titles_and_format_duplicate_lists() {
+        assert_eq!(decision_label(Status::Suggested), "suggested");
+        assert_eq!(decision_label(Status::NeedsHumanReview), "needs_review");
+        assert_eq!(decision_label(Status::SkippedClosed), "skipped");
+        assert_eq!(sanitize_inline_title("ok"), "ok");
+        assert_eq!(
+            sanitize_inline_title("line1\nline2\t\r\x1b[31m"),
+            "line1 line2   [31m"
+        );
+        assert_eq!(format_duplicate_numbers(&[]), "[]");
+        assert_eq!(format_duplicate_numbers(&[7]), "[#7]");
+        assert_eq!(format_duplicate_numbers(&[7, 9, 11]), "[#7, #9, #11]");
+    }
+
+    #[test]
+    fn render_stats_text_formats_all_sections_and_zero_counts() {
+        let output = StatsOutput {
+            source: "fixture /tmp/issues.json".to_string(),
+            schema_version: 1,
+            pipeline_version: "rules-v1".to_string(),
+            total_issues: 0,
+            suggested: 0,
+            needs_review: 0,
+            skipped: 0,
+            with_evidence: 0,
+            without_evidence: 0,
+            with_duplicate_suggestions: 0,
+            with_review_reasons: 0,
+            categories: vec![
+                CategoryCount {
+                    category: "bug",
+                    count: 0,
+                },
+                CategoryCount {
+                    category: "unknown",
+                    count: 2,
+                },
+            ],
+        };
+        let text = render_stats_text(&output);
+        assert_eq!(
+            text,
+            "source: fixture /tmp/issues.json\nstate: schema_version=1 pipeline_version=rules-v1\nissues: 0\ndecisions: suggested=0 needs_review=0 skipped=0\ncategories: bug=0 unknown=2\nevidence: with_evidence=0 without_evidence=0\nduplicates: with_duplicates=0\nreviews: with_reasons=0\n"
+        );
+    }
+
+    #[test]
+    fn render_diff_text_covers_added_removed_and_every_changed_field() {
+        let output = DiffOutput {
+            from_source: "fixture /a.json".to_string(),
+            to_source: "fixture /b.json".to_string(),
+            from_schema_version: 1,
+            to_schema_version: 1,
+            from_pipeline_version: "rules-v1".to_string(),
+            to_pipeline_version: "rules-v2".to_string(),
+            from_issues: 3,
+            to_issues: 3,
+            added: 1,
+            removed: 1,
+            changed: 1,
+            unchanged: 0,
+            changes: vec![
+                IssueDiff {
+                    number: 1,
+                    change: "added",
+                    fields: vec![],
+                    from_decision: None,
+                    to_decision: Some("suggested"),
+                    from_category: None,
+                    to_category: Some("bug"),
+                    from_confidence: None,
+                    to_confidence: Some(0.9),
+                    from_duplicates: None,
+                    to_duplicates: Some(vec![]),
+                    title: Some("New".to_string()),
+                },
+                IssueDiff {
+                    number: 2,
+                    change: "removed",
+                    fields: vec![],
+                    from_decision: Some("needs_review"),
+                    to_decision: None,
+                    from_category: Some("unknown"),
+                    to_category: None,
+                    from_confidence: Some(0.1),
+                    to_confidence: None,
+                    from_duplicates: Some(vec![1, 3]),
+                    to_duplicates: None,
+                    title: None,
+                },
+                IssueDiff {
+                    number: 3,
+                    change: "changed",
+                    fields: vec!["decision", "category", "confidence", "duplicates"],
+                    from_decision: Some("suggested"),
+                    to_decision: Some("needs_review"),
+                    from_category: Some("bug"),
+                    to_category: Some("documentation"),
+                    from_confidence: Some(0.8),
+                    to_confidence: Some(0.4),
+                    from_duplicates: Some(vec![1]),
+                    to_duplicates: Some(vec![1, 2]),
+                    title: Some("Changed\nTitle".to_string()),
+                },
+            ],
+        };
+        let text = render_diff_text(&output);
+        for needle in [
+            "from: fixture /a.json",
+            "to: fixture /b.json",
+            "versions: from=schema_version:1 pipeline_version:rules-v1 to=schema_version:1 pipeline_version:rules-v2",
+            "issues: from=3 to=3",
+            "summary: added=1 removed=1 changed=1 unchanged=0",
+            "+ #1 added: suggested/bug confidence=0.90 duplicates=[] title=New",
+            "- #2 removed: needs_review/unknown confidence=0.10 duplicates=[#1, #3] title=(issue payload not stored)",
+            "~ #3 changed: decision, category, confidence, duplicates (title=Changed Title)",
+            "  decision: suggested -> needs_review",
+            "  category: bug -> documentation",
+            "  confidence: 0.80 -> 0.40",
+            "  duplicates: [#1] -> [#1, #2]",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in:\n{text}");
+        }
+        assert_eq!(format_duplicate_numbers(&[]), "[]");
+    }
+
+    #[test]
+    fn history_event_summaries_cover_all_variants_and_sanitize_free_text() {
+        let events = [
+            LogEvent::RunStarted {
+                timestamp: 1,
+                source: "src\none".to_string(),
+            },
+            LogEvent::RunResumed {
+                timestamp: 2,
+                source: "src".to_string(),
+                existing_records: 4,
+            },
+            LogEvent::IssueProcessed {
+                timestamp: 3,
+                number: 7,
+                classification_reused: true,
+            },
+            LogEvent::CheckpointSaved {
+                timestamp: 4,
+                number: 7,
+                total_records: 1,
+            },
+            LogEvent::RunInterrupted {
+                timestamp: 5,
+                processed: 2,
+                reused: 1,
+                reason: "stop\ttest".to_string(),
+            },
+            LogEvent::RunCompleted {
+                timestamp: 6,
+                processed: 2,
+                reused: 1,
+                duplicates_recomputed: 3,
+                total_issues: 3,
+            },
+            LogEvent::CycleStarted {
+                timestamp: 7,
+                cycle: 2,
+                source: "src".to_string(),
+            },
+            LogEvent::CycleCompleted {
+                timestamp: 8,
+                cycle: 2,
+                issues_fetched: 3,
+                processed: 1,
+                reused: 2,
+                duplicates_recomputed: 0,
+                not_modified: true,
+            },
+            LogEvent::RateLimited {
+                timestamp: 9,
+                cycle: 2,
+                status: 429,
+                requested_wait_ms: Some(3000),
+                wait_ms: 1000,
+                capped: true,
+                message: "slow\nnow".to_string(),
+            },
+        ];
+        let names: Vec<&'static str> = events.iter().map(history_event_name).collect();
+        assert_eq!(
+            names,
+            vec![
+                "run_started",
+                "run_resumed",
+                "issue_processed",
+                "checkpoint_saved",
+                "run_interrupted",
+                "run_completed",
+                "cycle_started",
+                "cycle_completed",
+                "rate_limited",
+            ]
+        );
+        let timestamps: Vec<u64> = events.iter().map(history_event_timestamp).collect();
+        assert_eq!(timestamps, vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let summaries: Vec<String> = events.iter().map(history_event_summary).collect();
+        assert_eq!(summaries[0], "source=src one");
+        assert_eq!(summaries[1], "source=src existing_records=4");
+        assert_eq!(summaries[2], "number=#7 classification_reused=true");
+        assert_eq!(summaries[3], "number=#7 total_records=1");
+        assert_eq!(summaries[4], "processed=2 reused=1 reason=stop test");
+        assert_eq!(
+            summaries[5],
+            "processed=2 reused=1 duplicates_recomputed=3 total_issues=3"
+        );
+        assert_eq!(summaries[6], "cycle=2 source=src");
+        assert_eq!(
+            summaries[7],
+            "cycle=2 issues_fetched=3 processed=1 reused=2 duplicates_recomputed=0 not_modified=true"
+        );
+        assert_eq!(
+            summaries[8],
+            "cycle=2 status=429 requested_wait_ms=3000 wait_ms=1000 capped=true message=slow now"
+        );
+    }
 }
