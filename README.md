@@ -8,7 +8,7 @@ Overnight read-only GitHub issue triage CLI that classifies issues, suggests dup
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021%20%7C%20MSRV%201.88-orange.svg)](Cargo.toml)
 
-> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`221` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51327116160`](https://github.com/Ramya16-20/night-shift/actions/runs/51327116160) (commit `fef60d4`, 220-test tree; earlier 219-test run `51324992677`, 216-test run `51322773465`, 214-test run `51319153760`, 212-test run `51314263744`, 211-test run `51311837792`, 203-test run `51299979784`, and 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
+> **Status note (`0.2.0` + post-release on `main`):** Local checks pass (`222` tests on `rustc 1.100.1`, including the post-`0.2.0` `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state`, and `history` commands). GitHub Actions CI passed on `main` on 2026-12-23 - including the OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`), MSRV `1.88.0`, `cargo-deny`, and `cargo-llvm-cov` - with the current unreleased tree verified in [CI run `51327116160`](https://github.com/Ramya16-20/night-shift/actions/runs/51327116160) (commit `fef60d4`, 220-test tree; earlier 219-test run `51324992677`, 216-test run `51322773465`, 214-test run `51319153760`, 212-test run `51314263744`, 211-test run `51311837792`, 203-test run `51299979784`, and 197-test run `51286604885` also passed), and the [`v0.2.0` release workflow](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0) published archives and SHA-256 checksums for Linux, Windows, and macOS. Remaining external items are listed under [Limitations & pending items](#limitations--pending-items).
 
 ## Why Night Shift
 
@@ -177,7 +177,7 @@ Strictly offline report regeneration from `<state-dir>/state.json`: reconstructs
 
 ### `night-shift list [OPTIONS]`
 
-Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted by ascending issue number by default (or by `--sort`). Text rows show issue number, decision, category, confidence, duplicate count, and a control-character-sanitized title (or `(issue payload not stored)` for legacy records); `--with-evidence`/`--without-evidence` filter by stored classification evidence presence (mutually exclusive), and `--with-reasons`/`--without-reasons` filter by stored review reason presence (mutually exclusive). `--json` emits a deterministic JSON object with full-snapshot decision counts and filtered rows. `--csv` emits a header row (`number,decision,category,confidence,duplicate_count,title`) and filtered rows with LF endings; text cells beginning with `=`, `+`, `-`, or `@` are prefixed with `'` to neutralize spreadsheet formula injection.
+Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted by ascending issue number by default (or by `--sort`). Text rows show issue number, decision, category, confidence, duplicate count, and a control-character-sanitized title (or `(issue payload not stored)` for legacy records); `--with-evidence`/`--without-evidence` filter by stored classification evidence presence (mutually exclusive), `--with-reasons`/`--without-reasons` filter by stored review reason presence (mutually exclusive), and `--with-duplicates`/`--without-duplicates` filter by verified duplicate presence (mutually exclusive; `--without-duplicates` also conflicts with `--min-duplicates`). `--json` emits a deterministic JSON object with full-snapshot decision counts and filtered rows. `--csv` emits a header row (`number,decision,category,confidence,duplicate_count,title`) and filtered rows with LF endings; text cells beginning with `=`, `+`, `-`, or `@` are prefixed with `'` to neutralize spreadsheet formula injection.
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -193,7 +193,8 @@ Offline overview of stored triage decisions in `<state-dir>/state.json`, sorted 
 | `--without-evidence` | off | Only list issues with no stored classification evidence citations (conflicts with `--with-evidence`). |
 | `--with-reasons` | off | Only list issues with at least one stored review reason. |
 | `--without-reasons` | off | Only list issues with no stored review reasons (conflicts with `--with-reasons`). |
-| `--with-duplicates` | off | Only list issues with at least one verified duplicate suggestion. |
+| `--with-duplicates` | off | Only list issues with at least one verified duplicate suggestion (conflicts with `--without-duplicates`). |
+| `--without-duplicates` | off | Only list issues with no verified duplicate suggestions (conflicts with `--with-duplicates` and `--min-duplicates`). |
 | `--min-duplicates <N>` | none | Only list issues with at least `N` verified duplicate suggestions (`>= 1`); combines with `--with-duplicates` using the stricter threshold. |
 | `--sort <ORDER>` | `number` | Row order before `--limit`: `number` (ascending issue number), `confidence` (highest first), or `duplicates` (most verified duplicates first); ties break by issue number. |
 | `--json` | off | Emit the list, snapshot decision counts, and `shown` after filtering as pretty-printed JSON. |
@@ -428,10 +429,10 @@ The same offline verification gates as the CI `check` job run via `bash scripts/
 (Linux/macOS/Git Bash) or `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1`
 (Windows PowerShell).
 
-The local offline suite passes **221 tests** (`0` failed, `0` ignored):
+The local offline suite passes **222 tests** (`0` failed, `0` ignored):
 
 - Unit tests (`src/` / `lib`): **88**
-- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (47), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
+- Integration tests (`tests/`): `checkpoints` (4), `cli` (16), `config` (6), `edge_cases` (8), `fixtures` (4), `intake` (11), `llm` (3), `ops` (48), `perf` (6), `properties` (11), `snapshots` (5), `triage` (4), `verify_report` (4), `watch` (4)
 
 CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-privilege (`contents: read`) checks across `ubuntu-latest`, `windows-latest`, and `macos-latest`: formatting/clippy/doc/test (`check`), OS matrix tests (`test-matrix`), Rust `1.88.0` MSRV (`msrv`), `cargo-llvm-cov` LCOV artifact (`coverage`), and `cargo-deny` (`deny` reading [`deny.toml`](deny.toml)). Tag-triggered release builds with SHA-256 checksums are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml); the `v0.2.0` tag run published `night-shift-0.2.0-*` archives for Linux `x86_64`, Windows `x86_64`, macOS `aarch64`, and macOS `x86_64`, plus `SHA256SUMS-*.txt` files, in the [v0.2.0 GitHub Release](https://github.com/Ramya16-20/night-shift/releases/tag/v0.2.0). All CI jobs and the release publish job completed successfully on GitHub Actions on 2026-12-23. See [`docs/CI_CD.md`](docs/CI_CD.md) for full details, [`docs/QUALITY.md`](docs/QUALITY.md) and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) for `0.2.0` checks and captured evidence, and [`docs/DEMOS.md`](docs/DEMOS.md) for historical `0.1.0` demo transcripts.
 
@@ -480,7 +481,7 @@ CI workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs least-pr
 ├── fixtures/issues.json     # Offline 6-issue demo fixture
 ├── scripts/                 # Cross-platform local verification (check.sh, check.ps1)
 ├── src/                     # Library, CLI, pipeline, classifiers, state, reports, ops
-└── tests/                   # 14 integration test suites (133 tests + 88 lib unit tests) + snapshots/
+└── tests/                   # 14 integration test suites (134 tests + 88 lib unit tests) + snapshots/
 ```
 
 ## Documentation index

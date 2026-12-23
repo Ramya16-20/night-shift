@@ -217,7 +217,9 @@ single JSON object (`out_dir`, `source`, `files`, `all_match`) with the same exi
 for a closed range),
 `--with-evidence` / `--without-evidence` (classification evidence presence; mutually
 exclusive), `--with-reasons` / `--without-reasons` (stored review reason presence; mutually
-exclusive), `--with-duplicates`, `--min-duplicates <N>` (at least N verified duplicate suggestions),
+exclusive), `--with-duplicates`, `--without-duplicates` (verified duplicate presence;
+mutually exclusive; `--without-duplicates` also conflicts with `--min-duplicates`),
+`--min-duplicates <N>` (at least N verified duplicate suggestions),
 `--sort number|confidence|duplicates`, and
 `--limit` to narrow or prioritize rows while keeping full-snapshot decision counts in the
 header. `--sort confidence` lists highest-confidence issues first and `--sort duplicates`
