@@ -4173,6 +4173,130 @@ fn stats_gates_exit_three_for_review_or_empty_state() {
 }
 
 #[test]
+fn stats_gate_fails_when_duplicate_suggestions_present() {
+    let temp = TempDir::new("stats-duplicates-gate");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+    let state_before = fs::read(state_dir.join(STATE_FILE)).unwrap();
+
+    // Fixture #102 carries the only verified duplicate suggestion, so the gate fails.
+    let text = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--fail-if-duplicates",
+    ]);
+    assert_eq!(text.status.code(), Some(3));
+    assert!(text.stderr.is_empty());
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(stdout.contains("duplicates: with_duplicates=1"), "{stdout}");
+
+    let json = run_cli(&[
+        "stats",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+        "--fail-if-duplicates",
+    ]);
+    assert_eq!(json.status.code(), Some(3));
+    let parsed: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(parsed["with_duplicate_suggestions"], Value::from(1));
+
+    // Default behavior is unchanged without the gate flag.
+    let default = run_cli(&["stats", "--state-dir", state_dir.to_str().unwrap()]);
+    assert_eq!(default.status.code(), Some(0));
+
+    // Removing the duplicated issue leaves zero duplicate suggestions and passes this gate.
+    let clean_dir = temp.path.join("no-duplicates");
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot.issues.remove(&102);
+    StateStore::new(&clean_dir)
+        .save_snapshot(&snapshot)
+        .unwrap();
+    let clean = run_cli(&[
+        "stats",
+        "--state-dir",
+        clean_dir.to_str().unwrap(),
+        "--fail-if-duplicates",
+    ]);
+    assert_eq!(
+        clean.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    let clean_stdout = String::from_utf8(clean.stdout).unwrap();
+    assert!(
+        clean_stdout.contains("duplicates: with_duplicates=0"),
+        "{clean_stdout}"
+    );
+    assert!(clean_stdout.contains("issues: 5"), "{clean_stdout}");
+
+    // Clearing the remaining review/evidence gaps lets all gates pass together.
+    let all_clean_dir = temp.path.join("all-clean");
+    snapshot.issues.remove(&105);
+    StateStore::new(&all_clean_dir)
+        .save_snapshot(&snapshot)
+        .unwrap();
+    let all_clean = run_cli(&[
+        "stats",
+        "--state-dir",
+        all_clean_dir.to_str().unwrap(),
+        "--fail-if-duplicates",
+        "--fail-if-needs-review",
+        "--fail-if-missing-evidence",
+        "--json",
+    ]);
+    assert_eq!(
+        all_clean.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&all_clean.stderr)
+    );
+    let all_clean_parsed: Value = serde_json::from_slice(&all_clean.stdout).unwrap();
+    assert_eq!(
+        all_clean_parsed["with_duplicate_suggestions"],
+        Value::from(0)
+    );
+    assert_eq!(all_clean_parsed["without_evidence"], Value::from(0));
+    assert_eq!(all_clean_parsed["needs_review"], Value::from(0));
+
+    // An empty snapshot has no duplicate suggestions, so this gate alone passes.
+    let empty_dir = temp.path.join("empty");
+    StateStore::new(&empty_dir)
+        .save_snapshot(&StateSnapshot::new("fixture:empty.json"))
+        .unwrap();
+    let empty = run_cli(&[
+        "stats",
+        "--state-dir",
+        empty_dir.to_str().unwrap(),
+        "--fail-if-duplicates",
+    ]);
+    assert_eq!(empty.status.code(), Some(0));
+    let empty_stdout = String::from_utf8(empty.stdout).unwrap();
+    assert!(
+        empty_stdout.contains("duplicates: with_duplicates=0"),
+        "{empty_stdout}"
+    );
+
+    let missing = run_cli(&[
+        "stats",
+        "--state-dir",
+        temp.path.join("absent").to_str().unwrap(),
+        "--fail-if-duplicates",
+    ]);
+    assert_eq!(missing.status.code(), Some(1));
+
+    assert_eq!(
+        fs::read(state_dir.join(STATE_FILE)).unwrap(),
+        state_before,
+        "stats must not modify state"
+    );
+}
+
+#[test]
 fn stats_gate_fails_only_when_issues_lack_evidence() {
     let temp = TempDir::new("stats-evidence-gate");
     let state_dir = temp.path.join("state");
