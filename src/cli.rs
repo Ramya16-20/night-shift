@@ -37,6 +37,8 @@ pub enum Command {
     List(ListArgs),
     /// Show aggregate decision, category, evidence, and duplicate counts from saved state.
     Stats(StatsArgs),
+    /// Compare two saved state snapshots and report added, removed, and changed issues.
+    Diff(DiffArgs),
     /// Check configuration, state directory, credentials, and optional GitHub connectivity.
     Doctor(DoctorArgs),
     /// Explain the stored triage decision and evidence for a single issue number.
@@ -115,6 +117,22 @@ pub struct StatsArgs {
     pub state_dir: PathBuf,
 
     /// Print aggregate statistics as pretty-printed JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Options for the `diff` subcommand.
+#[derive(Debug, clap::Args)]
+pub struct DiffArgs {
+    /// Baseline state directory containing `state.json`.
+    #[arg(long, value_name = "DIR")]
+    pub from: PathBuf,
+
+    /// Newer state directory containing `state.json`.
+    #[arg(long, value_name = "DIR")]
+    pub to: PathBuf,
+
+    /// Print the comparison as pretty-printed JSON.
     #[arg(long)]
     pub json: bool,
 }
