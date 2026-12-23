@@ -1718,6 +1718,54 @@ fn verify_state_checks_hashes_payloads_basis_chain_and_errors() {
     let legacy_json: Value = serde_json::from_slice(&legacy.stdout).unwrap();
     assert_eq!(legacy_json["valid"], Value::from(true));
     assert_eq!(legacy_json["without_payload"], Value::from(1));
+    assert_eq!(legacy_json["error_count"], Value::from(0));
+
+    // Strict mode reports legacy payload-less records as integrity errors.
+    let legacy_strict = run_cli(&[
+        "verify-state",
+        "--state-dir",
+        legacy_dir.to_str().unwrap(),
+        "--strict",
+        "--json",
+    ]);
+    assert_eq!(legacy_strict.status.code(), Some(1));
+    let strict_json: Value = serde_json::from_slice(&legacy_strict.stdout).unwrap();
+    assert_eq!(strict_json["valid"], Value::from(false));
+    assert_eq!(strict_json["without_payload"], Value::from(1));
+    assert_eq!(strict_json["error_count"], Value::from(1));
+    assert_eq!(strict_json["errors"][0]["number"], Value::from(106));
+    assert_eq!(
+        strict_json["errors"][0]["code"],
+        Value::from("missing_payload")
+    );
+    let strict_text = run_cli(&[
+        "verify-state",
+        "--state-dir",
+        legacy_dir.to_str().unwrap(),
+        "--strict",
+    ]);
+    assert_eq!(strict_text.status.code(), Some(1));
+    let strict_text = String::from_utf8(strict_text.stdout).unwrap();
+    assert!(strict_text.contains("valid: false"), "{strict_text}");
+    assert!(
+        strict_text.contains("#106 missing_payload: stored issue payload is missing"),
+        "{strict_text}"
+    );
+
+    // Strict mode still succeeds for state with complete payloads.
+    let strict_ok = run_cli(&[
+        "verify-state",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--strict",
+    ]);
+    assert_eq!(strict_ok.status.code(), Some(0));
+    let strict_ok_text = String::from_utf8(strict_ok.stdout).unwrap();
+    assert!(strict_ok_text.contains("valid: true"), "{strict_ok_text}");
+    assert!(
+        strict_ok_text.contains("without_payload: 0"),
+        "{strict_ok_text}"
+    );
 
     // Tampered title breaks the stored content hash at that issue.
     let content_dir = temp.path.join("content");
