@@ -71,7 +71,7 @@ Every source file under `src/`:
 | `src/report.rs` | Deterministic report rendering and file writing | `MorningReport`, `ReportFormat`, `render_markdown`, `render_json`, `render_csv`, `render_html`, `write_reports_with_formats` |
 | `src/state.rs` | Atomic checkpoint persistence, SHA-256 hashing, append-only log | `StateStore`, `StateSnapshot`, `IssueRecord`, `VerifiedOutcome`, `LogEvent`, `compute_content_hash`, `compute_basis_hash`, `display_source_label` |
 | `src/pipeline.rs` | Explicit pipeline stages, resume coordinator, `--jobs` pool, watch loop | `PipelinePolicy`, `PipelineConfig`, `PipelineOutcome`, `WatchConfig`, `WatchStopReason`, `INTERRUPT_EXIT_CODE` (`75`) |
-| `src/ops.rs` | Read-only operator utilities | `run_init`, `run_report`, `ReportRun`, `ReportCheck`, `ReportFileCheck`, `run_list`, `ListEntry`, `ListOutput`, `LIST_CSV_HEADERS`, `run_stats`, `StatsRun`, `StatsOutput`, `CategoryCount`, `run_diff`, `DiffRun`, `DiffOutput`, `IssueDiff`, `run_config`, `run_verify_state`, `VerifyStateRun`, `VerifyStateOutput`, `VerifyStateError`, `run_history`, `HistoryOutput`, `HistoryEvent`, `EventCount`, `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
+| `src/ops.rs` | Read-only operator utilities | `run_init`, `run_report`, `ReportRun`, `ReportCheck`, `ReportFileCheck`, `run_list`, `ListEntry`, `ListOutput`, `LIST_CSV_HEADERS`, `run_stats`, `StatsRun`, `StatsOutput`, `CategoryCount`, `run_diff`, `DiffRun`, `DiffOutput`, `IssueDiff`, `run_config`, `run_verify_state`, `VerifyStateRun`, `VerifyStateOutput`, `VerifyStateError`, `run_history`, `HistoryRun`, `HistoryOutput`, `HistoryEvent`, `EventCount`, `run_doctor`, `run_doctor_with_transport`, `check_online_rate_limit`, `run_explain`, `ExplainOutput`, `run_completions` |
 
 ## Pipeline stage contracts and invariants
 
@@ -200,7 +200,7 @@ All production code avoids panics on user or network input and propagates typed 
 | `0` | Successful run (`triage`, `init`, `report`, `list`, `stats`, `diff`, `config`, `verify-state` when valid, `history`, `explain`, `completions`, `--help`/`--version`, or `doctor` without any `fail` status). |
 | `1` | Runtime error, intake/HTTP error, config parse/validation error, incompatible `state.json`, `verify-state` integrity errors, missing stored issue payload for `report`, missing `explain` issue, or `doctor` failure. |
 | `2` | CLI misuse caught by `clap` (invalid flags, conflicts, bad duration/cycles/jobs). |
-| `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed), `diff --fail-on-change` (snapshot changed), or `report --check` (missing or drifted report files); normal output is still printed first. |
+| `3` | Policy gate failed: `stats --fail-if-needs-review` (review needed), `diff --fail-on-change` (snapshot changed), `report --check` (missing or drifted report files), or `history --fail-on-event` (matching log event present); normal output is still printed first. |
 | `75` | Simulated interruption from `--fail-after <N>`. |
 
 ## Report formats and injection safety
@@ -214,7 +214,7 @@ All formats share the same `MorningReport` structure and deterministic ascending
 
 ## Test strategy map
 
-The offline test suite runs `200` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
+The offline test suite runs `201` tests with zero network access (mocked `HttpTransport`, mocked `ChatTransport`, fake clock/sleeper):
 
 | Suite | Count | Coverage |
 | --- | ---: | --- |
@@ -226,7 +226,7 @@ The offline test suite runs `200` tests with zero network access (mocked `HttpTr
 | `tests/fixtures.rs` | 4 | `fixtures/issues.json` schema and expected case mix |
 | `tests/intake.rs` | 11 | Fixture filtering, mocked GitHub pagination, PR filter, `304`, rate limits, origin-restricted auth |
 | `tests/llm.rs` | 3 | Mocked LLM classification, `hybrid` vs `llm` fallback, cache hit/invalidation, redaction |
-| `tests/ops.rs` | 33 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting, `stats` aggregates/gates, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event` filtering, `doctor` (offline & mocked `--online`), `explain` text/JSON, `completions` |
+| `tests/ops.rs` | 34 | `init` template creation/overwrite protection, offline `report` regeneration/precedence/errors/`--check` drift detection/`--json` check output, `list` filters/JSON/CSV/title sanitization/full-snapshot counts/sorting, `stats` aggregates/gates, `diff` changes/gates, `config` TOML/JSON, `verify-state` integrity errors/`--strict`, `history` counts/limits/sanitization/errors/`--event` filtering/`--fail-on-event` gate, `doctor` (offline & mocked `--online`), `explain` text/JSON, `completions` |
 | `tests/perf.rs` | 6 | `DuplicateIndex` vs brute-force exactness, incremental sanity, `--jobs 2` byte equality |
 | `tests/properties.rs` | 11 | `proptest` invariants for normalization, weighted-Jaccard similarity/`DuplicateIndex`, hashing, state round-trips, CSV/HTML safety |
 | `tests/snapshots.rs` | 5 | `insta` snapshots for fixture Markdown, JSON, CSV, HTML reports and classification/duplicate summaries |

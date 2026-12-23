@@ -1,9 +1,9 @@
 # Verification and Demo Evidence
 
-## Unreleased operator expansion verification (2026-12-23, PRs #21-#45)
+## Unreleased operator expansion verification (2026-12-23, PRs #21-#46)
 
 Captured on **2026-12-23** on Windows (PowerShell 5.1) for the post-`0.2.0`
-`main` tree containing PRs #21-#45 (`init`, `report`, `list`, `stats`, `diff`,
+`main` tree containing PRs #21-#46 (`init`, `report`, `list`, `stats`, `diff`,
 `config`, `verify-state`, `history`, filters/CSV, policy gates, and documentation),
 using the local toolchain (`rustc 1.100.1 (20ddd0171 2026-11-25)`,
 `cargo 1.100.1 (3acc79c0c 2026-11-05)`).
@@ -19,7 +19,7 @@ fixture was a temporary copy outside the repository.
 | Command | Exit code | Summary |
 | --- | --- | --- |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | `0` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`, and `cargo test --locked` all passed |
-| `cargo test --locked` | `0` | **200 passed; 0 failed; 0 ignored** |
+| `cargo test --locked` | `0` | **201 passed; 0 failed; 0 ignored** |
 
 ### `cargo test` breakdown (current unreleased `main`)
 
@@ -34,7 +34,7 @@ fixture was a temporary copy outside the repository.
 | `tests/fixtures.rs` | 4 | 0 | 0 |
 | `tests/intake.rs` | 11 | 0 | 0 |
 | `tests/llm.rs` | 3 | 0 | 0 |
-| `tests/ops.rs` | 33 | 0 | 0 |
+| `tests/ops.rs` | 34 | 0 | 0 |
 | `tests/perf.rs` | 6 | 0 | 0 |
 | `tests/properties.rs` | 11 | 0 | 0 |
 | `tests/snapshots.rs` | 5 | 0 | 0 |
@@ -42,7 +42,7 @@ fixture was a temporary copy outside the repository.
 | `tests/verify_report.rs` | 4 | 0 | 0 |
 | `tests/watch.rs` | 4 | 0 | 0 |
 | Doc-tests (`night_shift`) | 0 | 0 | 0 |
-| **Total** | **200** | **0** | **0** |
+| **Total** | **201** | **0** | **0** |
 
 ### Remote CI verification (current unreleased `main`, 2026-12-23)
 
@@ -216,6 +216,19 @@ checked report files in 'C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\ou
 files=2 match=2 missing=0 drift=0
   markdown: match (C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\out\report.md)
   json: match (C:\Users\DELL\AppData\Local\Temp\opencode\ns-refresh\out\report.json)
+```
+
+`history --state-dir $tmp\state --fail-on-event run_completed --limit 1` (exit `3`, output still printed; gate checks full log):
+
+```text
+log: C:\Users\DELL\AppData\Local\Temp\opencode\ns-history-gate\log.jsonl
+total_events: 14
+count checkpoint_saved: 6
+count issue_processed: 6
+count run_completed: 1
+count run_started: 1
+recent (1):
+1798017203 run_completed processed=6 reused=0 duplicates_recomputed=0 total_issues=6
 ```
 
 `report --state-dir $tmp\state --out $tmp\out --check --json` (exit `0`, JSON-only output):

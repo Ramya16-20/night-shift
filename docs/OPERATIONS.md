@@ -174,6 +174,10 @@ which is useful before gating CI on full payload coverage.
 recent events newest-first (`--limit`, default 20) with control-character-sanitized
 one-line summaries. `--event <EVENT>` (comma-separated or repeated) filters only the
 recent event list by event type while `total_events` and `counts` remain full-log.
+`--fail-on-event <EVENT>` (comma-separated or repeated) is a CI gate that checks the full
+log and exits `3` after printing output when any matching event type is present, regardless
+of `--event`/`--limit` filters; it is useful for failing pipelines on `rate_limited` or
+`run_interrupted` logs.
 Malformed lines fail with the 1-based line number.
 
 `doctor` checks configuration, report formats, state-directory writability, state-source
