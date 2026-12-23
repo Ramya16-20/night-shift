@@ -3,8 +3,22 @@
 # Unknown keys are rejected. All settings shown below are defaults unless commented out.
 
 [classifier]
+# Classification backend: "rules" (default offline), "hybrid" (LLM with rule fallback), or "llm" (LLM only; unknown/0.0 on failure).
+mode = "rules"
 # Minimum confidence required for an automatic suggestion (finite, 0.0..=1.0).
 min_confidence = 0.6
+
+[classifier.llm]
+# HTTPS base URL for any OpenAI-compatible /chat/completions endpoint.
+# api_base = "https://api.openai.com/v1"
+# Model identifier sent in the request payload.
+# model = "gpt-4o-mini"
+# Environment variable name holding the API key (never hardcode secrets here).
+# api_key_env = "OPENAI_API_KEY"
+# Per-request timeout in seconds (1..=120).
+# timeout_secs = 30
+# Cache successful LLM classifications in <state-dir>/llm-cache.json.
+# cache = true
 
 [classifier.extra_labels]
 # Additional category labels (matched trimmed and case-insensitively).

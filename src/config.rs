@@ -5,6 +5,7 @@
 //! defaults.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,24 @@ pub const DEFAULT_CONFIG_FILE: &str = "night-shift.toml";
 
 /// Default environment variable name read for the optional GitHub API token.
 pub const DEFAULT_TOKEN_ENV: &str = "GITHUB_TOKEN";
+
+/// Default base URL for the optional OpenAI-compatible `/chat/completions` API.
+pub const DEFAULT_LLM_API_BASE: &str = "https://api.openai.com/v1";
+
+/// Default model identifier for the optional LLM classifier.
+pub const DEFAULT_LLM_MODEL: &str = "gpt-4o-mini";
+
+/// Default environment variable name read for the optional LLM API key.
+pub const DEFAULT_LLM_API_KEY_ENV: &str = "OPENAI_API_KEY";
+
+/// Default HTTP request timeout in seconds for the optional LLM classifier.
+pub const DEFAULT_LLM_TIMEOUT_SECS: u64 = 30;
+
+/// Minimum allowed value for `classifier.llm.timeout_secs`.
+pub const MIN_LLM_TIMEOUT_SECS: u64 = 1;
+
+/// Maximum allowed value for `classifier.llm.timeout_secs`.
+pub const MAX_LLM_TIMEOUT_SECS: u64 = 120;
 
 /// Minimum allowed value for `duplicates.max_suggestions`.
 pub const MIN_MAX_SUGGESTIONS: usize = 1;
@@ -112,24 +131,95 @@ impl ReportConfig {
     }
 }
 
-/// Configuration for classification rules and verification confidence threshold.
+/// Classification backend selected by `classifier.mode`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClassifierMode {
+    /// Deterministic offline rule-based classifier (default).
+    #[default]
+    Rules,
+    /// Try the OpenAI-compatible LLM classifier first and fall back to rules on failure.
+    Hybrid,
+    /// Use the OpenAI-compatible LLM classifier; return `unknown` (confidence `0.0`) on failure.
+    Llm,
+}
+
+impl ClassifierMode {
+    /// Stable lowercase mode name matching TOML/JSON serialization.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rules => "rules",
+            Self::Hybrid => "hybrid",
+            Self::Llm => "llm",
+        }
+    }
+}
+
+impl fmt::Display for ClassifierMode {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// Configuration for the optional OpenAI-compatible `/chat/completions` classifier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LlmConfig {
+    /// HTTPS base URL for the OpenAI-compatible API (for example `https://api.openai.com/v1`).
+    pub api_base: String,
+    /// Model identifier sent in the chat completions request payload.
+    pub model: String,
+    /// Environment variable name holding the API key (never hardcoded in config).
+    pub api_key_env: String,
+    /// Per-request timeout in seconds (`1..=120`).
+    pub timeout_secs: u64,
+    /// Cache successful LLM classifications by content hash in `<state-dir>/llm-cache.json`.
+    pub cache: bool,
+}
+
+impl Default for LlmConfig {
+    fn default() -> Self {
+        Self {
+            api_base: DEFAULT_LLM_API_BASE.to_string(),
+            model: DEFAULT_LLM_MODEL.to_string(),
+            api_key_env: DEFAULT_LLM_API_KEY_ENV.to_string(),
+            timeout_secs: DEFAULT_LLM_TIMEOUT_SECS,
+            cache: true,
+        }
+    }
+}
+
+impl LlmConfig {
+    /// Return the normalized chat completions endpoint URL derived from `api_base`.
+    pub fn completions_endpoint(&self) -> String {
+        format!("{}/chat/completions", self.api_base.trim_end_matches('/'))
+    }
+}
+
+/// Configuration for classification rules, optional LLM mode, and verification confidence threshold.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ClassifierConfig {
+    /// Classification backend (`rules`, `hybrid`, or `llm`). Defaults to `rules`.
+    pub mode: ClassifierMode,
     /// Minimum confidence required for an automatic suggestion (`0.0..=1.0`).
     pub min_confidence: f64,
     /// Additional category labels (matched trimmed and case-insensitively).
     pub extra_labels: CategoryExtras,
     /// Additional strong keywords or multi-word phrases per category.
     pub extra_keywords: CategoryExtras,
+    /// Settings for the optional OpenAI-compatible LLM classifier.
+    pub llm: LlmConfig,
 }
 
 impl Default for ClassifierConfig {
     fn default() -> Self {
         Self {
+            mode: ClassifierMode::Rules,
             min_confidence: MIN_CLASSIFICATION_CONFIDENCE,
             extra_labels: CategoryExtras::default(),
             extra_keywords: CategoryExtras::default(),
+            llm: LlmConfig::default(),
         }
     }
 }
@@ -286,6 +376,34 @@ impl Config {
         validate_extras("classifier.extra_keywords", &self.classifier.extra_keywords)
             .map_err(fail)?;
 
+        let trimmed_llm_base = self.classifier.llm.api_base.trim_end_matches('/');
+        if let Err(err) = validate_api_base_url(trimmed_llm_base) {
+            return Err(fail(format!("classifier.llm.api_base is invalid: {err}")));
+        }
+
+        if !is_valid_llm_model(&self.classifier.llm.model) {
+            return Err(fail(format!(
+                "classifier.llm.model '{}' must be non-empty and contain only ASCII letters, digits, '.', '_', ':', '/', or '-'",
+                self.classifier.llm.model
+            )));
+        }
+
+        if !is_valid_env_var_name(&self.classifier.llm.api_key_env) {
+            return Err(fail(format!(
+                "classifier.llm.api_key_env '{}' must be a non-empty valid environment variable name (ASCII letters, digits, or '_', not starting with a digit)",
+                self.classifier.llm.api_key_env
+            )));
+        }
+
+        if !(MIN_LLM_TIMEOUT_SECS..=MAX_LLM_TIMEOUT_SECS)
+            .contains(&self.classifier.llm.timeout_secs)
+        {
+            return Err(fail(format!(
+                "classifier.llm.timeout_secs must be between {MIN_LLM_TIMEOUT_SECS} and {MAX_LLM_TIMEOUT_SECS}, got {}",
+                self.classifier.llm.timeout_secs
+            )));
+        }
+
         validate_unit_interval("duplicates.threshold", self.duplicates.threshold).map_err(fail)?;
         if !(MIN_MAX_SUGGESTIONS..=MAX_MAX_SUGGESTIONS).contains(&self.duplicates.max_suggestions) {
             return Err(fail(format!(
@@ -322,18 +440,29 @@ impl Config {
 
     /// Return `true` when classifier and duplicate settings match built-in defaults.
     pub fn has_default_triage_settings(&self) -> bool {
-        self.classifier.min_confidence == MIN_CLASSIFICATION_CONFIDENCE
+        self.classifier.mode == ClassifierMode::Rules
+            && self.classifier.min_confidence == MIN_CLASSIFICATION_CONFIDENCE
             && self.classifier.extra_labels.is_empty()
             && self.classifier.extra_keywords.is_empty()
+            && self.classifier.llm.api_base.trim_end_matches('/') == DEFAULT_LLM_API_BASE
+            && self.classifier.llm.model == DEFAULT_LLM_MODEL
+            && self.classifier.llm.api_key_env == DEFAULT_LLM_API_KEY_ENV
             && self.duplicates.threshold == DUPLICATE_THRESHOLD
             && self.duplicates.max_suggestions == MAX_DUPLICATE_SUGGESTIONS
     }
 
     /// Return a deterministic SHA-256 prefix covering triage-affecting config fields
-    /// (classifier rules/threshold and duplicate threshold/cap).
+    /// (classifier mode/LLM settings/rules/threshold and duplicate threshold/cap).
     pub fn triage_fingerprint(&self) -> String {
         let mut hasher = Sha256::new();
         hasher.update(b"night-shift:config-triage:v1\0");
+        update_str(&mut hasher, self.classifier.mode.as_str());
+        update_str(
+            &mut hasher,
+            self.classifier.llm.api_base.trim_end_matches('/'),
+        );
+        update_str(&mut hasher, &self.classifier.llm.model);
+        update_str(&mut hasher, &self.classifier.llm.api_key_env);
         update_f64(&mut hasher, self.classifier.min_confidence);
 
         for category in CATEGORY_ORDER {
@@ -445,6 +574,13 @@ fn is_valid_env_var_name(name: &str) -> bool {
     bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+fn is_valid_llm_model(model: &str) -> bool {
+    !model.is_empty()
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'-'))
+}
+
 fn update_f64(hasher: &mut Sha256, value: f64) {
     let canonical = if value == 0.0 { 0.0 } else { value };
     hasher.update(canonical.to_le_bytes());
@@ -508,7 +644,13 @@ mod tests {
     fn defaults_are_valid_and_preserve_default_pipeline_version() {
         let cfg = Config::default();
         cfg.validate().expect("defaults valid");
+        assert_eq!(cfg.classifier.mode, ClassifierMode::Rules);
         assert_eq!(cfg.classifier.min_confidence, 0.6);
+        assert_eq!(cfg.classifier.llm.api_base, "https://api.openai.com/v1");
+        assert_eq!(cfg.classifier.llm.model, "gpt-4o-mini");
+        assert_eq!(cfg.classifier.llm.api_key_env, "OPENAI_API_KEY");
+        assert_eq!(cfg.classifier.llm.timeout_secs, 30);
+        assert!(cfg.classifier.llm.cache);
         assert!(cfg.classifier.extra_labels.is_empty());
         assert!(cfg.classifier.extra_keywords.is_empty());
         assert_eq!(cfg.duplicates.threshold, 0.35);
@@ -792,5 +934,118 @@ token_env = "GHE_TOKEN"
         let mut e = b.clone();
         e.duplicates.max_suggestions = 4;
         assert_ne!(a.triage_fingerprint(), e.triage_fingerprint());
+    }
+
+    #[test]
+    fn llm_config_validation_and_fingerprinting() {
+        let temp = TempDir::new("llm-cfg");
+
+        // Trailing slash on default api_base preserves default pipeline version in rules mode.
+        let mut default_slash = Config::default();
+        default_slash.classifier.llm.api_base = "https://api.openai.com/v1/".to_string();
+        default_slash.validate().expect("trailing slash allowed");
+        assert!(default_slash.has_default_triage_settings());
+        assert_eq!(default_slash.pipeline_version(), PIPELINE_VERSION);
+
+        // Changing mode, model, api_base, or api_key_env changes triage fingerprint.
+        let base_fp = Config::default().triage_fingerprint();
+
+        let mut hybrid = Config::default();
+        hybrid.classifier.mode = ClassifierMode::Hybrid;
+        assert!(!hybrid.has_default_triage_settings());
+        assert_ne!(hybrid.triage_fingerprint(), base_fp);
+
+        let mut llm_only = Config::default();
+        llm_only.classifier.mode = ClassifierMode::Llm;
+        assert_ne!(llm_only.triage_fingerprint(), hybrid.triage_fingerprint());
+
+        let mut other_model = Config::default();
+        other_model.classifier.llm.model = "openai/gpt-4.1-mini".to_string();
+        assert_ne!(other_model.triage_fingerprint(), base_fp);
+
+        let mut other_base = Config::default();
+        other_base.classifier.llm.api_base = "https://llm.example.com/v1".to_string();
+        assert_ne!(other_base.triage_fingerprint(), base_fp);
+
+        let mut other_env = Config::default();
+        other_env.classifier.llm.api_key_env = "CUSTOM_LLM_KEY".to_string();
+        assert_ne!(other_env.triage_fingerprint(), base_fp);
+
+        // Invalid mode rejected with config file path.
+        let bad_mode = temp.path.join("bad-mode.toml");
+        fs::write(&bad_mode, "[classifier]\nmode = \"magic\"\n").unwrap();
+        let err = Config::load_from_dir(&temp.path, Some(Path::new("bad-mode.toml"))).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("bad-mode.toml"), "{msg}");
+        assert!(msg.contains("mode"), "{msg}");
+
+        // Invalid api_base URLs rejected.
+        for bad_url in [
+            "",
+            "http://api.openai.com/v1",
+            "https://",
+            "https://user:pass@api.openai.com/v1",
+            "https://api.openai.com/v1?x=1",
+            "https://api.openai.com/v1#frag",
+            "https://api.openai.com/v 1",
+            "https://api.openai.com/v1\\extra",
+        ] {
+            let mut cfg = Config::default();
+            cfg.classifier.llm.api_base = bad_url.to_string();
+            let err = cfg.validate().unwrap_err();
+            assert!(
+                err.to_string().contains("classifier.llm.api_base"),
+                "url {bad_url:?}: {err}"
+            );
+        }
+
+        // Invalid model ids rejected; common ids accepted.
+        for bad_model in ["", "   ", "gpt 4o", "gpt\n4o", "model?x=1"] {
+            let mut cfg = Config::default();
+            cfg.classifier.llm.model = bad_model.to_string();
+            let err = cfg.validate().unwrap_err();
+            assert!(
+                err.to_string().contains("classifier.llm.model"),
+                "model {bad_model:?}: {err}"
+            );
+        }
+        for ok_model in [
+            "gpt-4o-mini",
+            "openai/gpt-4.1",
+            "llama3.1:8b",
+            "ft:m:org::1",
+        ] {
+            let mut cfg = Config::default();
+            cfg.classifier.llm.model = ok_model.to_string();
+            cfg.validate()
+                .unwrap_or_else(|e| panic!("expected ok model {ok_model}: {e}"));
+        }
+
+        // Invalid api_key_env rejected.
+        for bad_env in ["", "1KEY", "LLM-KEY", "LLM KEY"] {
+            let mut cfg = Config::default();
+            cfg.classifier.llm.api_key_env = bad_env.to_string();
+            let err = cfg.validate().unwrap_err();
+            assert!(
+                err.to_string().contains("classifier.llm.api_key_env"),
+                "env {bad_env:?}: {err}"
+            );
+        }
+
+        // Timeout bounds 1..=120 enforced.
+        for bad_timeout in [0, 121] {
+            let mut cfg = Config::default();
+            cfg.classifier.llm.timeout_secs = bad_timeout;
+            let err = cfg.validate().unwrap_err();
+            assert!(
+                err.to_string().contains("classifier.llm.timeout_secs"),
+                "timeout {bad_timeout}: {err}"
+            );
+        }
+        for ok_timeout in [1, 30, 120] {
+            let mut cfg = Config::default();
+            cfg.classifier.llm.timeout_secs = ok_timeout;
+            cfg.validate().expect("timeout in bounds");
+        }
     }
 }

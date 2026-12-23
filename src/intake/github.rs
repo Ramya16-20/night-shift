@@ -510,8 +510,8 @@ pub(crate) fn validate_https_url(url: &str) -> Result<(), IntakeError> {
         });
     }
     if url
-        .bytes()
-        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'\\')
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
     {
         return Err(IntakeError::UnsafeUrl {
             url: url.to_string(),

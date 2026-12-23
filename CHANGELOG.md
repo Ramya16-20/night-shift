@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional OpenAI-compatible `/chat/completions` LLM classifier (`src/llm.rs`), off by default (`classifier.mode = "rules"`), with `hybrid` (rule fallback on failure) and `llm` (`unknown`/`0.0` fallback to human review) modes, `[classifier.llm]` config validation (`api_base`, `model`, `api_key_env`, `timeout_secs`, `cache`), untrusted-data prompt framing, strict `deny_unknown_fields` JSON response parsing, verbatim evidence filtering, API key redaction in errors, atomic content-hash caching (`<state-dir>/llm-cache.json`), and offline fake-transport tests (no live LLM API call executed).
 - Exact incremental inverted-index duplicate detection (`DuplicateIndex` in `src/duplicates.rs`) with weighted-Jaccard weight-ratio, prefix, and numerator pruning; results remain identical to the brute-force reference and the pipeline reuses the index across checkpointed runs.
 - Optional deterministic parallel classification via `triage --jobs <N>` and `[performance].jobs` (default `1`, `0` = auto up to `64`, max `64`; disabled when `--fail-after` is set), with byte-identical reports and `state.json` outputs.
 - Synthetic benchmark example (`examples/benchmark.rs`), exactness/parallel regression tests (`tests/perf.rs`), and measured results in `docs/PERFORMANCE.md`.

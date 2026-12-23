@@ -1,9 +1,11 @@
 //! Deterministic, offline rule-based issue classification.
 //!
-//! No network calls or language models are used. [`RuleClassifier`] scores each
-//! candidate category using explicit named weights over labels, title keywords/phrases,
-//! and body keywords/phrases, breaks ties in [`CATEGORY_ORDER`], and cites verbatim
-//! substrings from the issue as [`Evidence`].
+//! [`RuleClassifier`] makes no network calls and uses no language models: it
+//! scores each candidate category using explicit named weights over labels,
+//! title keywords/phrases, and body keywords/phrases, breaks ties in
+//! [`CATEGORY_ORDER`], and cites verbatim substrings from the issue as
+//! [`Evidence`]. Optional OpenAI-compatible LLM classification lives in
+//! [`crate::llm`] and is disabled by default (`classifier.mode = "rules"`).
 
 use crate::config::{normalize_label, ClassifierConfig};
 use crate::model::{Category, Classification, Evidence, EvidenceField, Issue};

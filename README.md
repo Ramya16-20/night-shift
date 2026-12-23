@@ -144,10 +144,24 @@ night-shift completions bash > ~/.local/share/bash-completion/completions/night-
 
 Night Shift supports an optional validated TOML config file (`night-shift.toml` in the
 current directory, or passed explicitly via `--config <PATH>`). Precedence is
-CLI flags > config file > built-in defaults. Configure classifier thresholds and extra
-labels/keywords, duplicate threshold/cap, and GitHub Enterprise `api_base` / `token_env`
-settings. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) and
+CLI flags > config file > built-in defaults. Configure classifier mode (`rules`
+default, optional OpenAI-compatible `hybrid` or `llm`), thresholds and extra
+labels/keywords, duplicate threshold/cap, report formats, parallel jobs, and
+GitHub Enterprise `api_base` / `token_env` settings. See
+[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) and
 [`night-shift.example.toml`](night-shift.example.toml).
+
+### Optional LLM classification
+
+By default (`classifier.mode = "rules"`), Night Shift runs completely offline with
+deterministic rules. To opt into any OpenAI-compatible `/chat/completions` API,
+set `mode = "hybrid"` (falls back to rules on failure) or `mode = "llm"` (returns
+`unknown`/`0.0` on failure so verification routes the issue to human review) and
+export the API key in the environment variable named by
+`classifier.llm.api_key_env` (default `OPENAI_API_KEY`). Successful LLM responses
+are schema-validated, evidence-checked verbatim, redacted on error, and cached
+by content hash in `<state-dir>/llm-cache.json`. The LLM path is tested offline
+with a scripted fake transport; no live LLM API call has been executed here.
 
 ## Output files
 
