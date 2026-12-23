@@ -221,11 +221,12 @@ exclusive), `--with-reasons` / `--without-reasons` (stored review reason presenc
 exclusive), `--with-duplicates`, `--without-duplicates` (verified duplicate presence;
 mutually exclusive; `--without-duplicates` also conflicts with `--min-duplicates`),
 `--min-duplicates <N>` (at least N verified duplicate suggestions),
-`--sort number|confidence|duplicates`, and
+`--sort number|confidence|duplicates|decision`, and
 `--limit` to narrow or prioritize rows while keeping full-snapshot decision counts in the
-header. `--sort confidence` lists highest-confidence issues first and `--sort duplicates`
-lists issues with the most verified duplicate suggestions first, both tie-breaking by
-issue number and applying `--limit` after sorting. Records without stored payloads never
+header. `--sort confidence` lists highest-confidence issues first, `--sort duplicates`
+lists issues with the most verified duplicate suggestions first, and `--sort decision`
+orders review-needed issues first, then suggested, then skipped; all tie-break by
+issue number and apply `--limit` after sorting. Records without stored payloads never
 match `--search` or `--label`.
 `--csv` exports the filtered rows with header `number,decision,category,confidence,duplicate_count,title`
 and neutralizes text cells starting with `=`, `+`, `-`, or `@` via a leading apostrophe.
