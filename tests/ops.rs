@@ -1756,6 +1756,144 @@ fn history_summarizes_log_events_with_limit_and_json() {
 }
 
 #[test]
+fn history_filters_recent_events_by_type_with_limits_and_full_counts() {
+    let temp = TempDir::new("history-filter");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let processed = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "issue_processed",
+        "--limit",
+        "2",
+        "--json",
+    ]);
+    assert_eq!(
+        processed.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&processed.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&processed.stdout).unwrap();
+    assert_eq!(parsed["total_events"], Value::from(14));
+    let events = parsed["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["event"], Value::from("issue_processed"));
+    assert_eq!(events[1]["event"], Value::from("issue_processed"));
+    assert!(
+        events[0]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("number=#106"),
+        "{}",
+        events[0]["summary"]
+    );
+    assert!(
+        events[1]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("number=#105"),
+        "{}",
+        events[1]["summary"]
+    );
+    // Counts remain full-log even when the recent list is filtered.
+    let counts = parsed["counts"].as_array().unwrap();
+    let checkpoint_count = counts
+        .iter()
+        .find(|entry| entry["event"] == "checkpoint_saved")
+        .unwrap();
+    assert_eq!(checkpoint_count["count"], Value::from(6));
+    let completed_count = counts
+        .iter()
+        .find(|entry| entry["event"] == "run_completed")
+        .unwrap();
+    assert_eq!(completed_count["count"], Value::from(1));
+
+    let comma = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "run_started,run_completed",
+        "--json",
+    ]);
+    assert_eq!(comma.status.code(), Some(0));
+    let comma_json: Value = serde_json::from_slice(&comma.stdout).unwrap();
+    let comma_events: Vec<&str> = comma_json["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(comma_events, vec!["run_completed", "run_started"]);
+
+    let repeated = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "checkpoint_saved",
+        "--event",
+        "run_completed",
+        "--limit",
+        "3",
+    ]);
+    assert_eq!(repeated.status.code(), Some(0));
+    let repeated_text = String::from_utf8(repeated.stdout).unwrap();
+    assert!(
+        repeated_text.contains("total_events: 14"),
+        "{repeated_text}"
+    );
+    assert!(repeated_text.contains("recent (3):"), "{repeated_text}");
+    assert!(
+        repeated_text.contains("run_completed processed=6 reused=0"),
+        "{repeated_text}"
+    );
+    assert!(
+        repeated_text.contains("checkpoint_saved number=#106"),
+        "{repeated_text}"
+    );
+    assert!(
+        repeated_text.contains("checkpoint_saved number=#105"),
+        "{repeated_text}"
+    );
+    let recent_section = repeated_text
+        .split("recent (3):")
+        .nth(1)
+        .expect("missing recent section");
+    assert!(
+        !recent_section.contains("issue_processed"),
+        "{repeated_text}"
+    );
+
+    let none = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "rate_limited",
+        "--json",
+    ]);
+    assert_eq!(none.status.code(), Some(0));
+    let none_json: Value = serde_json::from_slice(&none.stdout).unwrap();
+    assert_eq!(none_json["events"], serde_json::json!([]));
+    assert_eq!(none_json["total_events"], Value::from(14));
+
+    let invalid = run_cli(&[
+        "history",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--event",
+        "not_an_event",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+}
+
+#[test]
 fn history_rejects_missing_log_malformed_lines_and_bad_limit() {
     let temp = TempDir::new("history-errors");
     let missing = run_cli(&[
