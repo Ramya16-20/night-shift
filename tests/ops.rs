@@ -1341,6 +1341,71 @@ fn stats_gate_exits_three_only_when_review_is_needed() {
 }
 
 #[test]
+fn list_csv_export_escapes_cells_and_respects_filters() {
+    let temp = TempDir::new("list-csv");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let store = StateStore::new(&state_dir);
+    let mut snapshot = store.load_raw_if_exists().unwrap().unwrap();
+    snapshot
+        .issues
+        .get_mut(&101)
+        .unwrap()
+        .issue
+        .as_mut()
+        .unwrap()
+        .title = "=2+2".to_string();
+    snapshot.issues.get_mut(&106).unwrap().issue = None;
+    store.save_snapshot(&snapshot).unwrap();
+
+    let bug_csv = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--category",
+        "bug",
+        "--csv",
+    ]);
+    assert_eq!(bug_csv.status.code(), Some(0));
+    let csv = String::from_utf8(bug_csv.stdout).unwrap();
+    assert!(
+        csv.starts_with("number,decision,category,confidence,duplicate_count,title\n"),
+        "{csv}"
+    );
+    assert!(!csv.contains('\r'), "{csv}");
+    assert!(csv.lines().count() == 3, "{csv}");
+    assert!(
+        csv.contains("101,suggested,bug,0.83,0,'=2+2"),
+        "formula-leading title must be neutralized:\n{csv}"
+    );
+    assert!(csv.contains("102,suggested,bug,0.83,1,"), "{csv}");
+
+    let skipped_csv = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--decision",
+        "skipped",
+        "--csv",
+    ]);
+    assert_eq!(skipped_csv.status.code(), Some(0));
+    let skipped = String::from_utf8(skipped_csv.stdout).unwrap();
+    let row = skipped.lines().nth(1).unwrap();
+    assert_eq!(row, "106,skipped,performance,0.78,0,", "{skipped}");
+
+    let conflict = run_cli(&[
+        "list",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--json",
+        "--csv",
+    ]);
+    assert_eq!(conflict.status.code(), Some(2));
+}
+
+#[test]
 fn diff_gate_exits_three_when_snapshots_differ() {
     let temp = TempDir::new("diff-gate");
     let from_dir = temp.path.join("from");
