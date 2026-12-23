@@ -215,6 +215,23 @@ where
         Some(Command::Report(report_args)) => match run_report(&report_args) {
             Ok(run) => {
                 if let Some(check) = &run.check {
+                    if report_args.json {
+                        match serde_json::to_string_pretty(check) {
+                            Ok(mut json) => {
+                                json.push('\n');
+                                print!("{json}");
+                            }
+                            Err(err) => {
+                                eprintln!("error: failed to serialize report check JSON: {err}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                        return if check.all_match {
+                            ExitCode::SUCCESS
+                        } else {
+                            ExitCode::from(GATE_EXIT_CODE)
+                        };
+                    }
                     let match_count = check
                         .files
                         .iter()

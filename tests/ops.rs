@@ -468,6 +468,116 @@ fn report_check_detects_match_drift_and_missing_without_writing() {
 }
 
 #[test]
+fn report_check_json_emits_machine_readable_status_and_exit_codes() {
+    let temp = TempDir::new("report-check-json");
+    let state_dir = temp.path.join("state");
+    let out_dir = temp.path.join("out");
+    run_fixture_triage(&state_dir, &out_dir);
+
+    let matching = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--check",
+        "--json",
+    ]);
+    assert_eq!(
+        matching.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&matching.stderr)
+    );
+    assert!(
+        matching.stdout.starts_with(b"{"),
+        "stdout must be JSON only"
+    );
+    let matching_json: Value = serde_json::from_slice(&matching.stdout).unwrap();
+    assert_eq!(matching_json["all_match"], Value::from(true));
+    assert_eq!(
+        matching_json["out_dir"],
+        Value::from(out_dir.to_string_lossy().as_ref())
+    );
+    assert!(
+        matching_json["source"]
+            .as_str()
+            .unwrap()
+            .starts_with("fixture "),
+        "{}",
+        matching_json["source"]
+    );
+    let files = matching_json["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0]["format"], Value::from("markdown"));
+    assert_eq!(files[0]["status"], Value::from("match"));
+    assert!(files[0]["path"].as_str().unwrap().ends_with("report.md"));
+    assert_eq!(files[1]["format"], Value::from("json"));
+    assert_eq!(files[1]["status"], Value::from("match"));
+
+    let markdown_before = fs::read(out_dir.join("report.md")).unwrap();
+    fs::write(out_dir.join("report.md"), b"drifted").unwrap();
+    let drifted_before = fs::read(out_dir.join("report.md")).unwrap();
+    let drifted = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--format",
+        "markdown,json,csv",
+        "--check",
+        "--json",
+    ]);
+    assert_eq!(drifted.status.code(), Some(3));
+    let drifted_json: Value = serde_json::from_slice(&drifted.stdout).unwrap();
+    assert_eq!(drifted_json["all_match"], Value::from(false));
+    let drifted_files = drifted_json["files"].as_array().unwrap();
+    let statuses: Vec<&str> = drifted_files
+        .iter()
+        .map(|file| file["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(statuses, vec!["drift", "match", "missing"]);
+    assert_eq!(fs::read(out_dir.join("report.md")).unwrap(), drifted_before);
+    assert_ne!(markdown_before, drifted_before);
+    assert!(!out_dir.join("report.csv").exists());
+
+    let absent_out = temp.path.join("absent-out");
+    let missing = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        absent_out.to_str().unwrap(),
+        "--check",
+        "--json",
+    ]);
+    assert_eq!(missing.status.code(), Some(3));
+    let missing_json: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(missing_json["all_match"], Value::from(false));
+    let missing_statuses: Vec<&str> = missing_json["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(missing_statuses, vec!["missing", "missing"]);
+    assert!(!absent_out.exists());
+
+    let json_without_check = run_cli(&[
+        "report",
+        "--state-dir",
+        state_dir.to_str().unwrap(),
+        "--out",
+        out_dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(json_without_check.status.code(), Some(2));
+    let err = String::from_utf8(json_without_check.stderr).unwrap();
+    assert!(err.contains("--check"), "{err}");
+}
+
+#[test]
 fn stats_reports_fixture_aggregates_and_json_without_touching_state() {
     let temp = TempDir::new("stats");
     let state_dir = temp.path.join("state");

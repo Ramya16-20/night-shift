@@ -195,7 +195,7 @@ pub struct ReportRun {
 }
 
 /// Status of one expected report file during `night-shift report --check`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReportFileCheck {
     /// Stable format name (`markdown`, `json`, `csv`, `html`).
     pub format: &'static str,
@@ -206,10 +206,12 @@ pub struct ReportFileCheck {
 }
 
 /// Result of comparing regenerated reports against existing files.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReportCheck {
     /// Output directory inspected under `--out`.
     pub out_dir: std::path::PathBuf,
+    /// Reconstructed source label for the report being checked.
+    pub source: String,
     /// Per-format check results in deterministic selected order.
     pub files: Vec<ReportFileCheck>,
     /// Whether every expected file exists and matches byte-for-byte.
@@ -352,6 +354,7 @@ fn check_reports(
     }
     Ok(ReportCheck {
         out_dir: out_dir.to_path_buf(),
+        source: report.source.clone(),
         files,
         all_match,
     })
