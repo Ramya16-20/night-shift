@@ -99,6 +99,28 @@ with their existing directory. The demo always creates its own directory.
 See [`integrations/omega/.env.example`](../integrations/omega/.env.example)
 for optional binary overrides.
 
+### Watch a repository
+
+From `integrations/omega/`, this starts a six-hour read-only watch against a
+public repository and checks for changes about once a minute:
+
+```sh
+npm run triage -- --repo owner/name --run-dir ../../runs/omega-overnight --watch-seconds 21600 --interval-seconds 60
+```
+
+Omit `--repo` to watch the bundled fixture offline. Rust records timestamped
+`cycle_started` and `cycle_completed` events in the run directory's
+`state/log.jsonl`; Omega records the start, step transitions and final outcome
+in `run.log`. After the watch, Omega verifies state and writes the handover.
+If the watch step is interrupted, resume starts a fresh watch window using
+the saved Rust state; only a continuous completed run demonstrates six hours
+of uninterrupted execution.
+
+The short fixture smoke run reused all six decisions on subsequent cycles.
+A separate live smoke run against `Ramya16-20/night-shift` reused all seven
+decisions on its second cycle. A later live watch stopped on a truncated gzip
+response from GitHub; that session is not six-hour evidence.
+
 ### Verified pull-the-plug evidence (2026-12-23)
 
 The timestamped capture is in [`runs/omega-demo/`](../runs/omega-demo/):

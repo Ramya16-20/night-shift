@@ -15,7 +15,10 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 async function main() {
   const { values } = parseArgs({
     options: {
-      fixture: { type: "string", default: "../../fixtures/issues.json" },
+      fixture: { type: "string" },
+      repo: { type: "string" },
+      "watch-seconds": { type: "string" },
+      "interval-seconds": { type: "string" },
       "run-dir": { type: "string", default: "../../runs/omega" },
       resume: { type: "boolean" },
       codex: { type: "boolean" },
@@ -23,17 +26,29 @@ async function main() {
     }
   });
   if (values.help) {
-    console.log("Usage: node run.mjs [--fixture PATH] [--run-dir DIR] [--codex | --resume]");
+    console.log("Usage: node run.mjs [--fixture PATH | --repo OWNER/NAME] [--run-dir DIR]");
+    console.log("                    [--watch-seconds N [--interval-seconds N]] [--codex]");
+    console.log("       node run.mjs --run-dir DIR --resume");
     console.log("Paths are relative to integrations/omega or absolute. Resume uses the original options.");
-    console.log("--resume cannot be combined with explicit --fixture or --codex.");
     return;
   }
   const resume = Boolean(values.resume);
-  const explicitFixture = process.argv.slice(2).some((arg) => arg === "--fixture" || arg.startsWith("--fixture="));
-  if (resume && (explicitFixture || values.codex)) {
-    throw new Error("--resume cannot be combined with explicit --fixture or --codex");
+  if (resume && (values.fixture !== undefined || values.repo !== undefined || values.codex ||
+      values["watch-seconds"] !== undefined || values["interval-seconds"] !== undefined)) {
+    throw new Error("--resume accepts only --run-dir; source, watch, and Codex settings come from the checkpoint");
   }
+  if (values.fixture !== undefined && values.repo !== undefined) {
+    throw new Error("--fixture and --repo are mutually exclusive");
+  }
+  if (values.fixture === "" || values.repo === "") {
+    throw new Error("--fixture and --repo require a nonempty value");
+  }
+  const watchSeconds = secondsOption(values["watch-seconds"], "--watch-seconds");
+  const intervalSeconds = secondsOption(values["interval-seconds"], "--interval-seconds");
+  if (intervalSeconds && !watchSeconds) throw new Error("--interval-seconds requires --watch-seconds");
+
   const runDir = resolve(here, values["run-dir"]);
+  const saved = resume ? readSavedCheckpoint(runDir) : undefined;
   if (!resume) {
     mkdirSync(resolve(runDir, ".."), { recursive: true });
     mkdirSync(runDir);
@@ -52,22 +67,30 @@ async function main() {
       }
     }
   });
-  const workflow = nightShiftWorkflow();
+  const input = saved?.checkpoint.state.input ?? {
+    fixture: values.repo ? "" : resolve(here, values.fixture ?? "../../fixtures/issues.json"),
+    repo: values.repo ?? "",
+    stateDir: join(runDir, "state"),
+    outDir: join(runDir, "out"),
+    codex: Boolean(values.codex),
+    watchSeconds,
+    intervalSeconds: intervalSeconds || 60
+  };
+  const workflow = nightShiftWorkflow(input);
 
   try {
     let result;
     if (resume) {
-      const { checkpoint, savedAt } = readSavedCheckpoint(runDir);
+      const { checkpoint, savedAt } = saved;
       appendTimestampedLog(runDir, "omega_resume_requested", { checkpointSavedAt: savedAt });
       result = await runner.resume(workflow, { input: checkpoint.state.input }, { checkpoint });
     } else {
-      const input = {
-        fixture: resolve(here, values.fixture),
-        stateDir: join(runDir, "state"),
-        outDir: join(runDir, "out"),
-        codex: Boolean(values.codex)
-      };
-      appendTimestampedLog(runDir, "omega_run_started", { codex: input.codex });
+      appendTimestampedLog(runDir, "omega_run_started", {
+        source: input.repo || "fixture",
+        codex: input.codex,
+        watchSeconds: input.watchSeconds,
+        intervalSeconds: input.watchSeconds ? input.intervalSeconds : undefined
+      });
       result = await runner.run(workflow, { input });
     }
     const summary = {
@@ -87,6 +110,15 @@ async function main() {
     appendTimestampedLog(runDir, "omega_run_error", { message: error.message });
     throw error;
   }
+}
+
+function secondsOption(value, flag) {
+  if (value === undefined) return 0;
+  const seconds = Number(value);
+  if (!/^\d+$/.test(value) || seconds < 1 || seconds * 1000 + 120_000 > 2_147_483_647) {
+    throw new Error(`${flag} must be a positive whole number of seconds within the timer range`);
+  }
+  return seconds;
 }
 
 main().catch((error) => {

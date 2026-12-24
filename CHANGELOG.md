@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `--repo`, `--watch-seconds`, and `--interval-seconds` to the Omega runner so it can supervise a bounded Rust watch and produce the handover after the watch completes.
 - Added official Omega orchestration wrapper under [`integrations/omega/`](integrations/omega/) (`@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory` `1.9.0`) that runs the read-only Rust CLI as Omega tools (`triage`, `verify-state`, `stats`) and supervises a read-only Codex morning-report subagent via `CommandSubagentRunner` + `LocalSandbox`; saves atomic `checkpoint.json`, `checkpoints.jsonl`, and timestamped `run.log` under `runs/omega*` and supports `--resume`.
 - Added an Omega pull-the-plug demo (`integrations/omega/demo-crash.mjs`) and timestamped evidence in [`runs/omega-demo/`](runs/omega-demo/). After forced termination, only the morning brief and final step started on resume; the Rust state log recorded exactly six `issue_processed` events. The [YouTube demo](https://youtu.be/40BZ08bzE6s) covers this run.
 - Added `night-shift list --max-duplicates <N>` (`N >= 1`) to list only issues with at most N verified duplicate suggestions, combinable with `--min-duplicates` as a closed range (inverted ranges yield an empty list) and with all other list filters/sorting/CSV/JSON while preserving full-snapshot counts.

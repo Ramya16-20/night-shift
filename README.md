@@ -118,7 +118,11 @@ npm run crash-demo -- --codex  # use an authenticated Codex CLI for the handover
 
 The default produces an offline handover. `--codex` sends the verified report
 excerpt to the configured Codex model. Resume an interrupted run with
-`npm run triage -- --run-dir <existing-directory> --resume`.
+`npm run triage -- --run-dir <existing-directory> --resume`. To supervise a
+bounded read-only watch, pass `--repo owner/name` (or omit it for the fixture)
+with `--watch-seconds` and optional `--interval-seconds`; after the watch
+completes, Omega verifies state and writes the handover. See
+[`docs/OMEGA_INTEGRATION.md`](docs/OMEGA_INTEGRATION.md#watch-a-repository).
 
 Verified on 2026-12-23: the worker was killed with `SIGKILL` after `triage`, `verify`, and `stats` were checkpointed; resume finished `morning_brief` and `final`, started only **2** steps after resume, and left exactly **6** Rust `issue_processed` events (not 12). Raw logs: [`runs/omega-demo/`](runs/omega-demo/). Full design and honest Tirion status: [docs/OMEGA_INTEGRATION.md](docs/OMEGA_INTEGRATION.md).
 

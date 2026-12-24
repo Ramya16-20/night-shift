@@ -4,7 +4,7 @@
 // citation verification, reports, and resumable state. Omega owns orchestration,
 // checkpoints, event history, subagent supervision, and the human handover.
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -76,19 +76,29 @@ export function codexBinary() {
   return candidates.find((candidate) => existsSync(candidate));
 }
 
-function runRust(args, cwd = REPO_ROOT) {
-  const binary = nightShiftBinary();
-  const result = spawnSync(binary, args, {
-    cwd,
-    encoding: "utf8",
-    timeout: 120_000,
-    windowsHide: true
+function runRust(args, watchSeconds = 0) {
+  return new Promise((resolve, reject) => {
+    const binary = nightShiftBinary();
+    const child = spawn(binary, args, {
+      cwd: REPO_ROOT,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: watchSeconds * 1000 + 120_000
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      stdout = (stdout + chunk).slice(-12_000);
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      stderr = (stderr + chunk).slice(-12_000);
+    });
+    child.once("error", reject);
+    child.once("close", (status, signal) => {
+      if (status === 0) resolve({ stdout: stdout.trim(), stderr: stderr.trim(), status, binary });
+      else reject(new Error(`night-shift exited ${status ?? signal}: ${stderr || stdout}`));
+    });
   });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`night-shift exited ${result.status}: ${result.stderr || result.stdout}`);
-  }
-  return { stdout: result.stdout.trim(), stderr: result.stderr.trim(), status: result.status, binary };
 }
 
 async function nightShiftMorningBrief({ codex, outDir, triageStdout, verifyStdout, statsStdout }) {
@@ -97,7 +107,7 @@ async function nightShiftMorningBrief({ codex, outDir, triageStdout, verifyStdou
     return {
       brief: [
         "Night Shift dry-run completed. Every suggestion needs human approval.",
-        ...triageStdout.split(/\r?\n/).slice(0, 3),
+        ...statsStdout.split(/\r?\n/).filter((line) => /^(issues|decisions|duplicates):/.test(line)),
         verifyStdout.split(/\r?\n/).filter((line) => /valid:|checked:|errors:/.test(line)).join(" ")
       ].join("\n"),
       source: codex ? "deterministic-fallback-no-codex-cli" : "deterministic-offline"
@@ -179,19 +189,28 @@ export function createNightShiftTools() {
   const triage = tool({
     name: "night_shift_triage",
     description:
-      "Run Night Shift's read-only, dry-run triage on the JSON fixture and write deterministic reports.",
+      "Run Night Shift's read-only triage and write deterministic reports.",
     inputSchema: {
       fixture: "string",
+      repo: "string",
       stateDir: "string",
-      outDir: "string"
+      outDir: "string",
+      watchSeconds: "number",
+      intervalSeconds: "number"
     },
-    execute: ({ fixture, stateDir, outDir }) => runRust([
+    execute: ({ fixture, repo, stateDir, outDir, watchSeconds, intervalSeconds }) => {
+      const args = [
         "triage",
-        "--fixture", fixture,
+        ...(repo ? ["--repo", repo] : ["--fixture", fixture]),
         "--state-dir", stateDir,
         "--out", outDir,
         "--dry-run"
-    ])
+      ];
+      if (watchSeconds) {
+        args.push("--watch", "--duration", `${watchSeconds}s`, "--interval", `${intervalSeconds}s`);
+      }
+      return runRust(args, watchSeconds);
+    }
   });
 
   const verify = tool({
@@ -225,7 +244,7 @@ export function createNightShiftTools() {
   return [triage, verify, stats, brief];
 }
 
-export function nightShiftWorkflow() {
+export function nightShiftWorkflow({ repo = "", watchSeconds = 0, intervalSeconds = 60 } = {}) {
   return defineWorkflow({
     id: "night-shift-omega-workflow",
     name: "Night Shift Omega workflow",
@@ -235,8 +254,11 @@ export function nightShiftWorkflow() {
       toolStep("triage", "night_shift_triage", {
         arguments: {
           fixture: "{{input.fixture}}",
+          repo,
           stateDir: "{{input.stateDir}}",
-          outDir: "{{input.outDir}}"
+          outDir: "{{input.outDir}}",
+          watchSeconds,
+          intervalSeconds
         }
       }),
       toolStep("verify", "night_shift_verify_state", {
