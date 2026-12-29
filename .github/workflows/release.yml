@@ -95,7 +95,7 @@ jobs:
           Set-Content -Path "dist-artifacts/$checksum" -Value "$hash  $archive`n" -NoNewline -Encoding ascii
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
           path: dist-artifacts/*
